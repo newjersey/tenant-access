@@ -451,8 +451,60 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(getListingLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(getListingLambda);
 
-    // clientSecret comes from the ProfileNJ registration and is filled in by hand after the
-    // first deploy; sessionSecret signs the session cookie
+    // Sessions live in the database, so these two run inside the VPC
+    // Starts and ends sessions. No API route: only the auth Lambda invokes it.
+    const sessionStoreLambda = new NodejsFunction(this, "SessionStoreFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/session-store.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 512,
+      reservedConcurrentExecutions: 10,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager"],
+        externalModules: ["aws-sdk", "pg-native"],
+      },
+    });
+
+    database.connections.allowFrom(sessionStoreLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(sessionStoreLambda);
+
+    // Serves /auth/session
+    const getSessionLambda = new NodejsFunction(this, "GetSessionFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/get-session.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 512,
+      reservedConcurrentExecutions: 10,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+        ALLOWED_ORIGINS: props.allowedOrigins,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager"],
+        externalModules: ["aws-sdk", "pg-native"],
+      },
+    });
+
+    database.connections.allowFrom(getSessionLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(getSessionLambda);
+
+    // clientSecret comes from the ProfileNJ registration and is filled in by hand
+    // TODO: remove sessionSecret to use db sessions instead
     const authSecret = new secretsmanager.Secret(this, "AuthSecret", {
       description: "ProfileNJ OIDC client secret and session-cookie signing key",
       generateSecretString: {
@@ -464,12 +516,12 @@ export class TenantAccessStack extends cdk.Stack {
     });
 
     // Outside the VPC on purpose: it needs to reach ProfileNJ, the VPC has no NAT gateway,
-    // and it never touches the database
+    // invokes the session store lambda for db access
     const authLambda = new NodejsFunction(this, "AuthFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,
       entry: "src/lambda/auth.ts",
       handler: "handler",
-      timeout: cdk.Duration.seconds(10),
+      timeout: cdk.Duration.seconds(20),
       memorySize: 512,
       reservedConcurrentExecutions: 10,
       environment: {
@@ -478,15 +530,16 @@ export class TenantAccessStack extends cdk.Stack {
         OIDC_REDIRECT_URI: `https://${props.apiDomain.name}/auth/callback`,
         APP_URL: props.auth.appUrl,
         AUTH_SECRET_ARN: authSecret.secretArn,
-        ALLOWED_ORIGINS: props.allowedOrigins,
+        SESSION_STORE_FUNCTION: sessionStoreLambda.functionName,
       },
       bundling: {
-        nodeModules: ["@aws-sdk/client-secrets-manager"],
+        nodeModules: ["@aws-sdk/client-lambda", "@aws-sdk/client-secrets-manager"],
         externalModules: ["aws-sdk"],
       },
     });
 
     authSecret.grantRead(authLambda);
+    sessionStoreLambda.grantInvoke(authLambda);
 
     // Requests only arrive from OIT's load balancer
     const njHRCApi = new apigateway.RestApi(this, "NJHRCApi", {
@@ -559,9 +612,12 @@ export class TenantAccessStack extends cdk.Stack {
     // ProfileNJ sends the browser back to /auth/callback, registered as allowed_callback_urls
     const authResource = njHRCApi.root.addResource("auth");
     const authIntegration = new apigateway.LambdaIntegration(authLambda);
-    for (const route of ["login", "callback", "logout", "session"]) {
+    for (const route of ["login", "callback", "logout"]) {
       authResource.addResource(route).addMethod("GET", authIntegration);
     }
+    authResource
+      .addResource("session")
+      .addMethod("GET", new apigateway.LambdaIntegration(getSessionLambda));
 
     const photosRole = new iam.Role(this, "PhotosIntegrationRole", {
       assumedBy: new iam.ServicePrincipal("apigateway.amazonaws.com"),
