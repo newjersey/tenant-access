@@ -146,6 +146,11 @@ describe("TenantAccessStack", () => {
     for (const route of ["login", "callback", "logout", "session"]) {
       template.hasResourceProperties("AWS::ApiGateway::Resource", { PathPart: route });
     }
+
+    template.hasResourceProperties("AWS::SecretsManager::Secret", {
+      SecretString: JSON.stringify({ clientSecret: "" }),
+      GenerateSecretString: Match.absent(),
+    });
   });
 
   it("keeps sessions inside the VPC: a store only the auth Lambda invokes, and /auth/session", () => {

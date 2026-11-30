@@ -334,7 +334,7 @@ describe("auth handlers", () => {
 
     it("reads it from Secrets Manager once", async () => {
       sendMock.mockResolvedValue({
-        SecretString: JSON.stringify({ clientSecret: "from-sm", sessionSecret: "unused" }),
+        SecretString: JSON.stringify({ clientSecret: "from-sm" }),
       });
 
       await auth.login();

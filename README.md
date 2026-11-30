@@ -255,7 +255,7 @@ Each has one value for Production and a separate value for Development:
 
 ## ProfileNJ integration
 
-Our dev and prod integrations both need to register with ProfileNJ, supplying host and callback info as well as the account scopes that we will ask the users to fill out and the app to then get back in the `session` cookie.
+Our dev and prod integrations both need to register with ProfileNJ, supplying host and callback info as well as the account scopes that we will ask the users to fill out. Upon login, our app gets a token with all the info, which we then copy over to our DB. ProfileNJ remains the source of truth for those items.
 
 ### Keys and Secrets
 
@@ -264,7 +264,6 @@ Set once per environment:
 * `OIDC_ISSUER` - issued by ProfileNJ when we register our dev/prod logins with them. set in the `.env` file when CDK deployed. Used by Auth Lambda to contact ProfileNJ.
 * `OIDC_CLIENT_ID` - issued by ProfileNJ when we register our dev/prod logins with them. set in the `.env` file when CDK deployed. Used by Auth Lambda to contact ProfileNJ.
 * `OIDC_REDIRECT_URI` - we give this to ProfileNJ when we first register the dev/prod login. Our Auth Lambda submits it again along with each request, and ProfileNJ checks against what we originally said.
-* `sessionSecret` - Generated once by `generateStringKey` in CDK code and stored in AWS Secrets Manager. used by Auth Lambda to sign and check `session` cookie data to make sure it doesn't change.
 * `clientSecret` - Issued by ProfileNJ when we register our dev/prod logins with them. Stored manually in AWS Secrets Manager. Sent by Auth Lambda to ProfileNJ to verify request comes from us.
 
 Generated on each register/login request (`openid-client` helps check these):
@@ -275,25 +274,26 @@ Generated on each register/login request (`openid-client` helps check these):
 
 ### Session
 
-Once logged in, the app keeps a `session` cookie for 8 hours. This can be seen in the browser's Inspector, and the contents are signed (though not encrypted; users can get info out manually). It is set to `HttpOnly`, so the React code can't see it even though the user can. In order to check for its existence and get info out of it, the frontend calls `auth/session` on the backend.
+When ProfileNJ responds successfully, the Auth Lambda upserts the user's info in our db and creates a session in our DB. A random token is generated and given to the browser as a `session` cookie. It is set to `HttpOnly`, so JS code can't see it even though the user can. In order to check for its existence and get info, the frontend calls `auth/session` and the browser attaches the cookie.
 
 If the user is signed in:
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Nav as AccountNav<br/>(React header)
+    participant App as React App
     participant B as Browser
-    participant A as Auth Lambda<br/>api.../auth/session
+    participant G as Get Session Lambda<br/>api.../auth/session (in VPC)
+    participant D as Postgres
 
-    Note over Nav: renders nothing yet
-    Nav->>B: fetch /auth/session, credentials include
-    Note over B: attaches the session cookie for api.dev<br/>(page JS never sees it)
-    B->>A: GET /auth/session<br/>Cookie session=payload.signature
-    Note over A: signature matches sessionSecret<br/>expiresAt is in the future
-    A-->>B: 200 signedIn true, email<br/>+ CORS headers for dev origin
-    B-->>Nav: signedIn true, email
-    Note over Nav: shows email and "Log out"
+    App->>B: fetch /auth/session
+    Note over B: attaches session cookie<br/>(page JS never sees it)
+    B->>G: GET /auth/session<br/>Cookie session=token
+    G->>D: find SHA-256(token) where expires_at is in the future
+    D-->>G: property manager account info
+    G-->>B: 200 signedIn true, account info
+    B-->>App: signedIn true, account info
+    Note over App: uses account info
 ```
 
 If the user is signed out:
@@ -301,18 +301,17 @@ If the user is signed out:
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Nav as AccountNav<br/>(React header)
+    participant App as React App
     participant B as Browser
     participant A as Auth Lambda<br/>api.../auth/session
 
-    Note over Nav: renders nothing yet
-    Nav->>B: fetch /auth/session, credentials include
-    Note over B: attaches a session cookie only if it has one
+    App->>B: fetch /auth/session
+    Note over B: attaches session cookie if it has one
     B->>A: GET /auth/session
-    Note over A: no cookie, signature does not match,<br/>or expiresAt has passed
-    A-->>B: 200 signedIn false<br/>+ CORS headers for dev origin
-    B-->>Nav: signedIn false
-    Note over Nav: shows "Sign in or register"
+    Note over A: no cookie, or no matching active session in DB
+    A-->>B: 200 signedIn false
+    B-->>App: signedIn false
+    Note over App: shows not signed in
 ```
 
 ### Login
@@ -326,6 +325,8 @@ sequenceDiagram
     participant B as Browser
     participant A as Auth Lambda<br/>api.../auth/*
     participant P as ProfileNJ
+    participant S as Session Store Lambda
+    participant D as DB
 
     User->>B: click "Sign in or register"
     B->>A: GET /auth/login
@@ -342,9 +343,13 @@ sequenceDiagram
     A->>P: POST /oauth/token<br/>code, code_verifier, client_id, client_secret
     Note over P: SHA-256(code_verifier) must equal code_challenge
     P-->>A: id_token
-    Note over A: nonce in id_token must equal nonce cookie<br/>also checks issuer, audience, expiry
-    Note over A: session = sub, email, expires in 8 h<br/>signed with sessionSecret, tokens discarded
-    A-->>B: 302 to /listing-management<br/>clear code_verifier, state, nonce<br/>Set-Cookie session (8 h)
+    Note over A: nonce in id_token must equal nonce cookie<br/>verifies signature, issuer, audience, expiry
+    A->>S: invoke start: resident_id, email, phone, expiry
+    Note over S: token = 32 random bytes
+    S->>D: upsert property_managers by resident_id<br/>insert SHA-256(token) into property_manager_sessions
+    S-->>A: token (the DB stores only its hash)
+    Note over A: ProfileNJ tokens discarded
+    A-->>B: 302 to /listing-management<br/>Set-Cookie session=token
     B-->>User: /listing-management
 ```
 
@@ -357,13 +362,17 @@ sequenceDiagram
     participant B as Browser
     participant A as Auth Lambda<br/>api.../auth/*
     participant P as ProfileNJ
+    participant S as Session Store Lambda
+    participant D as DB
 
     User->>B: click "Log out"
-    B->>A: GET /auth/logout
-    A-->>B: 302 to ProfileNJ /oidc/logout<br/>with client_id, post_logout_redirect_uri<br/>Set-Cookie session expired (Max-Age=0)
+    B->>A: GET /auth/logout<br/>Cookie session=token
+    A->>S: invoke end: token
+    S->>D: delete the row for SHA-256(token)
+    A-->>B: 302 to ProfileNJ /oidc/logout
     Note over B: deletes the session cookie
     B->>P: GET /oidc/logout
-    Note over P: signs the browser out of ProfileNJ<br/>post_logout_redirect_uri must be in allowed_logout_urls
+    Note over P: signs the browser out of ProfileNJ
     P-->>B: 302 to post_logout_redirect_uri (app home page)
     B-->>User: home page, signed out
 ```

@@ -504,15 +504,9 @@ export class TenantAccessStack extends cdk.Stack {
     dbCredentials.grantRead(getSessionLambda);
 
     // clientSecret comes from the ProfileNJ registration and is filled in by hand
-    // TODO: remove sessionSecret to use db sessions instead
     const authSecret = new secretsmanager.Secret(this, "AuthSecret", {
-      description: "ProfileNJ OIDC client secret and session-cookie signing key",
-      generateSecretString: {
-        secretStringTemplate: JSON.stringify({ clientSecret: "" }),
-        generateStringKey: "sessionSecret",
-        excludePunctuation: true,
-        passwordLength: 64,
-      },
+      description: "ProfileNJ OIDC client secret",
+      secretObjectValue: { clientSecret: cdk.SecretValue.unsafePlainText("") },
     });
 
     // Outside the VPC on purpose: it needs to reach ProfileNJ, the VPC has no NAT gateway,
