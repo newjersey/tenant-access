@@ -376,16 +376,16 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(updateGeocodesLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(updateGeocodesLambda);
 
-    const queryLambda = new NodejsFunction(this, "QueryListingsFunction", {
+    const debugQueryLambda = new NodejsFunction(this, "DebugQueryFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,
-      entry: "src/lambda/query-listings.ts",
+      entry: "src/lambda/debug-query.ts",
       handler: "handler",
       vpc,
       vpcSubnets: {
         subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
       },
       timeout: cdk.Duration.minutes(1),
-      memorySize: 256,
+      memorySize: 1024,
       environment: {
         DB_HOST: database.instanceEndpoint.hostname,
         DB_SECRET_ARN: dbCredentials.secretArn,
@@ -397,9 +397,9 @@ export class TenantAccessStack extends cdk.Stack {
       },
     });
 
-    dataBucket.grantPut(queryLambda, "query-results/*");
-    database.connections.allowFrom(queryLambda, ec2.Port.tcp(5432));
-    dbCredentials.grantRead(queryLambda);
+    dataBucket.grantPut(debugQueryLambda, "query-results/*");
+    database.connections.allowFrom(debugQueryLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(debugQueryLambda);
 
     const searchLambda = new NodejsFunction(this, "SearchListingsFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,
@@ -827,9 +827,9 @@ export class TenantAccessStack extends cdk.Stack {
       description: "Name of update-listings Lambda function",
     });
 
-    new cdk.CfnOutput(this, "QueryListingsLambdaName", {
-      value: queryLambda.functionName,
-      description: "Name of query-listings Lambda function",
+    new cdk.CfnOutput(this, "DebugQueryLambdaName", {
+      value: debugQueryLambda.functionName,
+      description: "Read-only SQL for debugging; invoke only",
     });
 
     new cdk.CfnOutput(this, "ScrapeListingsLambdaName", {
