@@ -25,7 +25,7 @@ describe("get-session handler", () => {
 
   it("reports signed in with the email of a live session", async () => {
     findSessionMock.mockResolvedValue({
-      propertyManagerId: "pm-1",
+      residentId: "resident-1",
       email: "pat@example.com",
       expiresAt: new Date(),
     });
@@ -66,7 +66,7 @@ describe("get-session handler", () => {
 
   it("uses a replacement lookup, like the dev server's", async () => {
     getSession.setSessionLookup(async () => ({
-      propertyManagerId: "local",
+      residentId: "local",
       email: "local@example.com",
       expiresAt: new Date(),
     }));

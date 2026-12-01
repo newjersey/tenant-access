@@ -1,7 +1,6 @@
 import { getPool } from "./db.js";
 import { hashSessionToken, newSessionToken } from "./session-token.js";
 
-// From an ID token the auth Lambda has already validated and verified
 export interface ResidentClaims {
   residentId: string;
   email: string;
@@ -9,7 +8,7 @@ export interface ResidentClaims {
 }
 
 export interface PropertyManagerSession {
-  propertyManagerId: string;
+  residentId: string;
   email: string;
   expiresAt: Date;
 }
@@ -24,16 +23,16 @@ const START_SQL = `
       email = EXCLUDED.email,
       phone_number = EXCLUDED.phone_number,
       last_signed_in_at = NOW()
-    RETURNING id
+    RETURNING resident_id
   )
-  INSERT INTO property_manager_sessions (token_hash, property_manager_id, expires_at)
-  SELECT $4, id, $5 FROM manager
+  INSERT INTO property_manager_sessions (token_hash, resident_id, expires_at)
+  SELECT $4, resident_id, $5 FROM manager
 `;
 
 const FIND_SQL = `
-  SELECT pm.id AS "propertyManagerId", pm.email, s.expires_at AS "expiresAt"
+  SELECT pm.resident_id AS "residentId", pm.email, s.expires_at AS "expiresAt"
   FROM property_manager_sessions s
-  JOIN property_managers pm ON pm.id = s.property_manager_id
+  JOIN property_managers pm USING (resident_id)
   WHERE s.token_hash = $1 AND s.expires_at > NOW()
 `;
 

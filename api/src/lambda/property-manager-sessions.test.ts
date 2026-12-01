@@ -43,7 +43,7 @@ describe("property manager sessions", () => {
   });
 
   it("looks sessions up by hash and returns the match, if any", async () => {
-    const session = { propertyManagerId: "pm-1", email: "pat@example.com", expiresAt: new Date() };
+    const session = { residentId: "resident-1", email: "pat@example.com", expiresAt: new Date() };
     queryMock.mockResolvedValueOnce({ rows: [session] });
 
     expect(await findSession("token-1")).toEqual(session);

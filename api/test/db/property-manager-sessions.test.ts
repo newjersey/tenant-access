@@ -35,8 +35,8 @@ const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
 
 async function managers() {
   const { rows } = await db.query(
-    `SELECT id, resident_id, email, phone_number, created_at, last_signed_in_at
-      FROM property_managers ORDER BY created_at, id`,
+    `SELECT resident_id, email, phone_number, created_at, last_signed_in_at
+      FROM property_managers ORDER BY created_at, resident_id`,
   );
   return rows;
 }
@@ -63,7 +63,7 @@ describe("property manager sessions against a real database", () => {
       phone_number: "+16095550100",
     });
     expect(await findSession(token)).toEqual({
-      propertyManagerId: manager.id,
+      residentId: claims.residentId,
       email: "pat@example.com",
       expiresAt,
     });
@@ -90,7 +90,7 @@ describe("property manager sessions against a real database", () => {
 
     expect(after).toHaveLength(1);
     expect(after[0]).toMatchObject({
-      id: before.id,
+      resident_id: claims.residentId,
       email: "pat@new.example.com",
       phone_number: null,
       created_at: before.created_at,
@@ -99,8 +99,8 @@ describe("property manager sessions against a real database", () => {
       before.last_signed_in_at.getTime(),
     );
     // Signing in on a second device doesn't sign out the first
-    expect((await findSession(first))?.propertyManagerId).toBe(before.id);
-    expect((await findSession(second))?.propertyManagerId).toBe(before.id);
+    expect((await findSession(first))?.residentId).toBe(claims.residentId);
+    expect((await findSession(second))?.residentId).toBe(claims.residentId);
   });
 
   it("keeps residents separate even when they share an email", async () => {
@@ -138,6 +138,17 @@ describe("property manager sessions against a real database", () => {
 
     expect(await findSession(laptop)).toBeUndefined();
     expect(await findSession(phone)).toBeDefined();
+  });
+
+  it("ties sessions to resident_id, and removes them with their account", async () => {
+    const token = await startSession(claims, inAnHour());
+
+    const { rows } = await db.query("SELECT resident_id FROM property_manager_sessions");
+    expect(rows).toEqual([{ resident_id: claims.residentId }]);
+
+    await db.query("DELETE FROM property_managers");
+    expect(await findSession(token)).toBeUndefined();
+    expect(await sessionCount()).toBe(0);
   });
 
   it("creates neither account nor session for a malformed resident_id", async () => {

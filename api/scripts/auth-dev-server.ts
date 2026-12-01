@@ -18,7 +18,7 @@ setSessionStore({
   start: async (claims, expiresAt) => {
     const token = newSessionToken();
     sessions.set(token, {
-      propertyManagerId: `local-${claims.residentId}`,
+      residentId: claims.residentId,
       email: claims.email,
       expiresAt,
     });
