@@ -285,7 +285,7 @@ sequenceDiagram
     participant App as React App
     participant B as Browser
     participant G as Get Session Lambda<br/>api.../auth/session (in VPC)
-    participant D as Postgres
+    participant D as DB
 
     App->>B: fetch /auth/session
     Note over B: attaches session cookie<br/>(page JS never sees it)
@@ -331,20 +331,17 @@ sequenceDiagram
 
     User->>B: click "Sign in or register"
     B->>A: GET /auth/login
-    Note over A: make random code_verifier, state, nonce<br/>code_challenge = SHA-256(code_verifier)
-    A-->>B: 302 to ProfileNJ /authorize<br/>with code_challenge, state, nonce<br/>Set-Cookie code_verifier, state, nonce (10 min)
+    A-->>B: 302 to ProfileNJ /authorize<br/>Cookie with code_challenge, state, nonce
     B->>P: GET /authorize
     Note over P: remembers code_challenge and nonce
     P-->>User: login or register page
     User->>P: email, password, MFA code
     Note over P: creates account if needed, and signs in the account
-    P-->>B: 302 to api.../auth/callback?code, state
-    B->>A: GET /auth/callback?code, state<br/>Cookie code_verifier, state, nonce
-    Note over A: state in URL must equal state cookie
-    A->>P: POST /oauth/token<br/>code, code_verifier, client_id, client_secret
-    Note over P: SHA-256(code_verifier) must equal code_challenge
-    P-->>A: id_token
-    Note over A: nonce in id_token must equal nonce cookie<br/>verifies signature, issuer, audience, expiry
+    P-->>B: 302 to api.../auth/callback with one-time code
+    B->>A: follows the redirect: GET /auth/callback with the one-time code
+    A->>P: forwards one-time code in POST /oauth/token
+    P-->>A: id_token with user account info
+    Note over A: checks id_token and metadata
     A->>S: invoke start: resident_id, email, phone, expiry
     Note over S: token = 32 random bytes
     S->>D: upsert property_managers by resident_id<br/>insert SHA-256(token) into property_manager_sessions
