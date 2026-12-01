@@ -9,7 +9,7 @@ const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
 vi.mock("./db.js", () => ({ getPool: async () => ({ query: queryMock }) }));
 
 const claims = {
-  residentId: "12345-abcde",
+  residentId: "00000000-0000-4000-8000-000000000001",
   email: "pat@example.com",
   phoneNumber: "+16095550100",
 };

@@ -155,7 +155,7 @@ export const callback = async (event: APIGatewayProxyEvent): Promise<APIGatewayP
     const residentId = claims[RESIDENT_ID_CLAIM];
     if (typeof residentId !== "string") throw new Error("ID token had no resident_id");
     if (typeof claims.email !== "string") throw new Error("ID token had no email");
-    // Listings are public, so only accept an email ProfileNJ has confirmed the person controls
+    if (typeof claims.phone_number !== "string") throw new Error("ID token had no phone_number");
     if (claims.email_verified !== true) throw new Error("ID token email is not verified");
 
     const expiresAt = claims.exp * 1000;
@@ -163,8 +163,7 @@ export const callback = async (event: APIGatewayProxyEvent): Promise<APIGatewayP
       {
         residentId,
         email: claims.email,
-        // ProfileNJ sends no phone_number_verified, so this is contact info, not proof of identity
-        phoneNumber: typeof claims.phone_number === "string" ? claims.phone_number : null,
+        phoneNumber: claims.phone_number,
       },
       new Date(expiresAt),
     );

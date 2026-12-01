@@ -26,7 +26,7 @@ beforeEach(async () => {
 });
 
 const claims = {
-  residentId: "12345-abcde",
+  residentId: "00000000-0000-4000-8000-000000000001",
   email: "pat@example.com",
   phoneNumber: "+16095550100",
 };
@@ -83,7 +83,7 @@ describe("property manager sessions against a real database", () => {
     const [before] = await managers();
 
     const second = await startSession(
-      { ...claims, email: "pat@new.example.com", phoneNumber: null },
+      { ...claims, email: "pat@new.example.com", phoneNumber: "+16095550199" },
       inAnHour(),
     );
     const after = await managers();
@@ -92,7 +92,7 @@ describe("property manager sessions against a real database", () => {
     expect(after[0]).toMatchObject({
       resident_id: claims.residentId,
       email: "pat@new.example.com",
-      phone_number: null,
+      phone_number: "+16095550199",
       created_at: before.created_at,
     });
     expect(after[0].last_signed_in_at.getTime()).toBeGreaterThan(
@@ -149,6 +149,12 @@ describe("property manager sessions against a real database", () => {
     await db.query("DELETE FROM property_managers");
     expect(await findSession(token)).toBeUndefined();
     expect(await sessionCount()).toBe(0);
+  });
+
+  it("requires a phone number", async () => {
+    await expect(
+      startSession({ ...claims, phoneNumber: null as unknown as string }, inAnHour()),
+    ).rejects.toThrow(/null value in column "phone_number"/);
   });
 
   it("creates neither account nor session for a malformed resident_id", async () => {

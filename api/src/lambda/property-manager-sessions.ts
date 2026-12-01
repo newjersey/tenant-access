@@ -4,7 +4,7 @@ import { hashSessionToken, newSessionToken } from "./session-token.js";
 export interface ResidentClaims {
   residentId: string;
   email: string;
-  phoneNumber: string | null;
+  phoneNumber: string;
 }
 
 export interface PropertyManagerSession {

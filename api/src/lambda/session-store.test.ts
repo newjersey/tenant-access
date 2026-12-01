@@ -12,9 +12,9 @@ vi.mock("./property-manager-sessions.js", () => ({
 }));
 
 const claims = {
-  residentId: "12345-abcde",
+  residentId: "00000000-0000-4000-8000-000000000001",
   email: "pat@example.com",
-  phoneNumber: null,
+  phoneNumber: "+16095550100",
 };
 
 describe("session-store handler", () => {

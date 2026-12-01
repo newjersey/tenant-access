@@ -47,7 +47,7 @@ let auth: typeof import("./auth.js");
 
 const NOW = new Date("2026-11-30T12:00:00.000Z");
 const NOW_SECONDS = NOW.getTime() / 1000;
-const RESIDENT_ID = "12345-abcde";
+const RESIDENT_ID = "00000000-0000-4000-8000-000000000001";
 
 // Shaped like a real ProfileNJ Sandbox ID token, with a one-hour exp
 const VERIFIED_CLAIMS = {
@@ -200,18 +200,11 @@ describe("auth handlers", () => {
     ]);
   });
 
-  it("follows ProfileNJ's exp, however long the token lasts", async () => {
+  it("follows ProfileNJ's expiration", async () => {
     const result = await signIn({ ...VERIFIED_CLAIMS, exp: NOW_SECONDS + 24 * 60 * 60 });
 
     expect(invokedRequests()[0].Payload.expiresAt).toBe("2026-12-01T12:00:00.000Z");
     expect(cookieValue(result, "session")).toMatch(/Max-Age=86400$/);
-  });
-
-  it("stores no phone number when ProfileNJ sends none", async () => {
-    const { phone_number: _, ...withoutPhone } = VERIFIED_CLAIMS;
-    await signIn(withoutPhone);
-
-    expect(invokedRequests()[0].Payload.claims.phoneNumber).toBeNull();
   });
 
   it.each([
@@ -222,6 +215,7 @@ describe("auth handlers", () => {
     ["no email", { ...VERIFIED_CLAIMS, email: undefined }],
     ["an unverified email", { ...VERIFIED_CLAIMS, email_verified: false }],
     ["no email_verified", { ...VERIFIED_CLAIMS, email_verified: undefined }],
+    ["no phone_number", { ...VERIFIED_CLAIMS, phone_number: undefined }],
   ])("starts no session when the ID token has %s", async (_, claims) => {
     const result = await signIn(claims);
 
