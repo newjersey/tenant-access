@@ -193,6 +193,7 @@ flowchart TD
   B --> |within rate limit| E
   E --> |queries| F
   B --> |within rate limit| G
+  G --> |interacts with| D
   G --> |interacts with| H
 ```
 
@@ -288,8 +289,8 @@ sequenceDiagram
 
     App->>B: fetch /auth/session
     Note over B: attaches session cookie<br/>(page JS never sees it)
-    B->>G: GET /auth/session<br/>Cookie session=token
-    G->>D: find SHA-256(token) where expires_at is in the future
+    B->>G: GET /auth/session
+    G->>D: finds active session for cookie's token
     D-->>G: property manager account info
     G-->>B: 200 signedIn true, account info
     B-->>App: signedIn true, account info
