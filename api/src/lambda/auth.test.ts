@@ -216,7 +216,7 @@ describe("auth handlers", () => {
     ["an unverified email", { ...VERIFIED_CLAIMS, email_verified: false }],
     ["no email_verified", { ...VERIFIED_CLAIMS, email_verified: undefined }],
     ["no phone_number", { ...VERIFIED_CLAIMS, phone_number: undefined }],
-  ])("starts no session when the ID token has %s", async (_, claims) => {
+  ])("does not start a session when the ID token has %s", async (_, claims) => {
     const result = await signIn(claims);
 
     expect(invokeMock).not.toHaveBeenCalled();
@@ -228,7 +228,7 @@ describe("auth handlers", () => {
     ["throws", () => invokeMock.mockResolvedValue(invokeResult({}, "Unhandled"))],
     ["can't be reached", () => invokeMock.mockRejectedValue(new Error("network down"))],
     ["returns no token", () => invokeMock.mockResolvedValue(invokeResult({}))],
-  ])("starts no session when the session store %s", async (_, arrange) => {
+  ])("does not start a session when the session store %s", async (_, arrange) => {
     arrange();
     const result = await signIn(VERIFIED_CLAIMS);
 
@@ -237,14 +237,14 @@ describe("auth handlers", () => {
     expect(console.error).toHaveBeenCalled();
   });
 
-  it("starts no session when the token response has no ID token", async () => {
+  it("does not start a session when the token response has no ID token", async () => {
     const result = await signIn(undefined);
 
     expect(cookieValue(result, "session")).toBeUndefined();
     expect(console.error).toHaveBeenCalled();
   });
 
-  it("starts no session when the code exchange fails", async () => {
+  it("does not start a session when the code exchange fails", async () => {
     oidc.authorizationCodeGrant.mockRejectedValue(new Error("state mismatch"));
     const cookies = loginCookies(await auth.login());
     const result = await auth.callback(makeEvent(cookies, { code: "abc", state: "other" }));
