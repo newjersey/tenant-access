@@ -462,6 +462,20 @@ npm run dev:auth
 
 This creates a simple Node server that listens for calls to the `auth/*` endpoints and connects with the ProfileNJ sandbox (the same that the dev server uses).
 
+### Debug DB Queries
+
+Because the database is in a VPC, we can only run queries on it directly using a lambda within the VPC. The Debug Query Lambda exists for this purpose. It has no endpoint so you need to have AWS credentials and invoke it directly. It only accepts read-only SQL statements, and if the return is too large then it saves it to S3 and provides you with a link.
+
+Example:
+
+```
+aws lambda invoke \
+  --function-name TenantAccessStack-DebugQueryFunctionABCDE-12345 \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"sql":"select * from property_manager_sessions"}' \
+  out.json && jq -r .body out.json | jq .
+```
+
 ## Testing
 
 ### Run Tests
