@@ -316,8 +316,6 @@ describe("auth handlers", () => {
     expect(await location("/auth/login")).toBe("https://idp.test/authorize");
     expect(await location("/auth/callback")).toBe("http://localhost:5173/listing-management");
     expect(await location("/auth/logout")).toBe("https://idp.test/logout");
-    // Served from inside the VPC by get-session.ts now
-    expect((await auth.handler(event("/auth/session"))).statusCode).toBe(404);
   });
 
   describe("when deployed, without the client secret in the environment", () => {

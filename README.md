@@ -378,7 +378,6 @@ sequenceDiagram
     B-->>User: home page, signed out
 ```
 
-
 ## Database Migrations
 
 ### Create Migration File
