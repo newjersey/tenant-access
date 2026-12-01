@@ -200,11 +200,11 @@ describe("auth handlers", () => {
     ]);
   });
 
-  it("caps the session at 8 hours if the ID token lasts longer", async () => {
+  it("follows ProfileNJ's exp, however long the token lasts", async () => {
     const result = await signIn({ ...VERIFIED_CLAIMS, exp: NOW_SECONDS + 24 * 60 * 60 });
 
-    expect(invokedRequests()[0].Payload.expiresAt).toBe("2026-11-30T20:00:00.000Z");
-    expect(cookieValue(result, "session")).toMatch(/Max-Age=28800$/);
+    expect(invokedRequests()[0].Payload.expiresAt).toBe("2026-12-01T12:00:00.000Z");
+    expect(cookieValue(result, "session")).toMatch(/Max-Age=86400$/);
   });
 
   it("stores no phone number when ProfileNJ sends none", async () => {

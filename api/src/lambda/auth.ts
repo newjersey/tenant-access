@@ -9,8 +9,6 @@ import type { SessionStoreRequest } from "./session-store.js";
 const SCOPE = "openid email phone";
 // ProfileNJ's stable key for a resident; its docs say to use this rather than sub
 const RESIDENT_ID_CLAIM = "https://profile.nj.gov/claims/resident_id";
-// Sessions end at the ID token's exp (an hour, in Sandbox). This is only a backstop.
-const MAX_SESSION_SECONDS = 8 * 60 * 60;
 const LOGIN_SECONDS = 10 * 60;
 
 export interface SessionStore {
@@ -160,8 +158,7 @@ export const callback = async (event: APIGatewayProxyEvent): Promise<APIGatewayP
     // Listings are public, so only accept an email ProfileNJ has confirmed the person controls
     if (claims.email_verified !== true) throw new Error("ID token email is not verified");
 
-    // ProfileNJ: a session must never outlive the ID token it came from
-    const expiresAt = Math.min(claims.exp * 1000, Date.now() + MAX_SESSION_SECONDS * 1000);
+    const expiresAt = claims.exp * 1000;
     const token = await sessionStore.start(
       {
         residentId,
