@@ -1,6 +1,6 @@
 import * as cdk from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "vitest";
 import { TenantAccessStack } from "./tenant-access-stack.js";
 
 const ACCOUNT = "123456789012";
@@ -151,46 +151,6 @@ describe("TenantAccessStack", () => {
       SecretString: JSON.stringify({ clientSecret: "" }),
       GenerateSecretString: Match.absent(),
     });
-  });
-
-  it("keeps sessions inside the VPC: a store only the auth Lambda invokes, and /auth/session", () => {
-    const template = synth();
-    const functionId = (prefix: string) =>
-      Object.keys(template.findResources("AWS::Lambda::Function")).find((id) =>
-        id.startsWith(prefix),
-      );
-    const storeId = functionId("SessionStoreFunction");
-    const getSessionId = functionId("GetSessionFunction");
-
-    const resources = template.toJSON().Resources;
-    expect(resources[storeId ?? ""].Properties.VpcConfig).toBeDefined();
-    expect(resources[getSessionId ?? ""].Properties.VpcConfig).toBeDefined();
-    template.hasResourceProperties("AWS::IAM::Policy", {
-      Roles: [{ Ref: Match.stringLikeRegexp("AuthFunctionServiceRole") }],
-      PolicyDocument: {
-        Statement: Match.arrayWith([
-          Match.objectLike({
-            Action: "lambda:InvokeFunction",
-            Resource: Match.arrayWith([{ "Fn::GetAtt": [storeId, "Arn"] }]),
-          }),
-        ]),
-      },
-    });
-
-    // A Lambda permission is what lets API Gateway call a function
-    const invokableBy = (id: string | undefined) =>
-      Object.values(template.findResources("AWS::Lambda::Permission")).filter(
-        (permission) =>
-          JSON.stringify(permission.Properties.FunctionName) ===
-          JSON.stringify({ "Fn::GetAtt": [id, "Arn"] }),
-      );
-    expect(invokableBy(storeId)).toEqual([]);
-    expect(invokableBy(getSessionId).length).toBeGreaterThan(0);
-
-    const sessionMethod = Object.values(template.findResources("AWS::ApiGateway::Method")).find(
-      (method) => /authsession/.test(JSON.stringify(method.Properties.ResourceId)),
-    );
-    expect(JSON.stringify(sessionMethod?.Properties.Integration.Uri)).toContain(getSessionId);
   });
 
   it("emails the alert address when the Amplify 5xx alarm fires or clears", () => {

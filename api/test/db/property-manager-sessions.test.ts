@@ -26,7 +26,7 @@ beforeEach(async () => {
 });
 
 const claims = {
-  residentId: "44b4bdb3-7803-45ee-9433-ee32607248a3",
+  residentId: "12345-abcde",
   email: "pat@example.com",
   phoneNumber: "+16095550100",
 };

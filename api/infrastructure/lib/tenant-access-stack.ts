@@ -451,7 +451,6 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(getListingLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(getListingLambda);
 
-    // Sessions live in the database, so these two run inside the VPC
     // Starts and ends sessions. No API route: only the auth Lambda invokes it.
     const sessionStoreLambda = new NodejsFunction(this, "SessionStoreFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,

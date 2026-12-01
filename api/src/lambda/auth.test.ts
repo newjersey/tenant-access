@@ -47,7 +47,7 @@ let auth: typeof import("./auth.js");
 
 const NOW = new Date("2026-11-30T12:00:00.000Z");
 const NOW_SECONDS = NOW.getTime() / 1000;
-const RESIDENT_ID = "44b4bdb3-7803-45ee-9433-ee32607248a3";
+const RESIDENT_ID = "12345-abcde";
 
 // Shaped like a real ProfileNJ Sandbox ID token, with a one-hour exp
 const VERIFIED_CLAIMS = {
