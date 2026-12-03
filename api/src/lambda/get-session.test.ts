@@ -64,7 +64,7 @@ describe("get-session handler", () => {
     expect(other.headers).not.toHaveProperty("Access-Control-Allow-Credentials");
   });
 
-  it("uses a replacement lookup, like the dev server's", async () => {
+  it("gets info from local dev server when overriding", async () => {
     getSession.setSessionLookup(async () => ({
       residentId: "local",
       email: "local@example.com",
