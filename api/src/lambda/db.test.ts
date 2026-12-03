@@ -129,7 +129,7 @@ describe("getClient", () => {
       port: 55432,
       database: "tenantaccess",
       user: "tenantadmin",
-      password: "localtestonly",
+      password: "localdb",
       ssl: false,
     });
 

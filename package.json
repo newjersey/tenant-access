@@ -31,7 +31,9 @@
     "check:fix": "biome check --write .",
     "prepare": "husky",
     "dev": "npm run dev --workspace=app",
-    "dev:auth": "npm run dev:auth --workspace=api",
+    "dev:local": "npm run dev:local --workspace=app",
+    "dev:api": "npm run dev:api --workspace=api",
+    "dev:db:reset": "npm run dev:db:reset --workspace=api",
     "build": "npm run build --workspace=app",
     "build:api": "npm run build --workspace=api",
     "preview": "npm run preview --workspace=app"

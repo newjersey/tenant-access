@@ -95,7 +95,7 @@ const UPDATE_SET = COLUMNS.filter((c) => c !== "uid")
   .concat("scraped_at = NOW()")
   .join(", ");
 
-function buildBatchInsert(batch: Listing[]): { sql: string; values: unknown[] } {
+export function buildBatchInsert(batch: Listing[]): { sql: string; values: unknown[] } {
   const values: unknown[] = [];
   const rows = batch.map((listing, rowIndex) => {
     const rowValues = toValues(listing);

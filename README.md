@@ -91,11 +91,11 @@ npm install --save-dev <package> --workspace=app
 
 Commit the updated `app/package.json` and the root `package-lock.json` together in the same change. CI runs `npm ci`, which installs strictly from the committed lockfile and fails if it is out of sync with `package.json`.
 
-### Test DB Setup
+### Local DB Setup
 
-To run backend tests that depend on a Postgres DB, we need containerization [as described in the Engineering Wiki](https://newjersey.github.io/innovation-engineering/tech-recommendations/infrastructure/#containerization). GitHub Actions on ubuntu will run the equivalent with a pre-installed docker so you can skip this if you want to just rely on GitHub Actions.
+To run a DB locally for dev or tests, we need containerization [as described in the Engineering Wiki](https://newjersey.github.io/innovation-engineering/tech-recommendations/infrastructure/#containerization). GitHub Actions on ubuntu will run the equivalent with a pre-installed docker so you can skip this if you want to just rely on GitHub Actions.
 
-If you want to also be able to run the db tests locally:
+If you want to also be able to run the db locally:
 
 ```
 brew install colima docker docker-compose
@@ -108,6 +108,9 @@ colima start --vm-type=vz --vz-rosetta --mount-type=virtiofs
 
 # optional: this makes colima run in background, even persisting across reboots
 brew services start colima
+
+# if you ever need to reset the db because of a migration:
+npm run dev:db:reset
 ```
 
 If any new file imports a DB connection, it will be automatically added to the DB tests for coverage purposes. If you definitely don't need DB tests for this file, you can add it to `EXEMPT` in `vitest.db.config.ts`.
@@ -449,15 +452,15 @@ Preview the production build locally:
 npm run preview
 ```
 
-### ProfileNJ Login
+### Running Local API
 
-When testing something locally that requires actual login using ProfileNJ, you need to start a second Terminal tab and run:
+When testing something locally that requires the API, you need to start a second Terminal tab and run:
 
 ```bash
-npm run dev:auth
+npm run dev:api
 ```
 
-This creates a simple Node server that listens for calls to the `auth/*` endpoints and connects with the ProfileNJ sandbox (the same that the dev server uses).
+This creates a local Node server with a DB (need to run [these steps](#local-db-setup) first).
 
 ### Debug DB Queries
 
@@ -481,11 +484,11 @@ aws lambda invoke \
 # Run tests in watch mode
 npm test
 
-# Run tests with UI
-npm run test:ui
-
 # Run tests with coverage report
-npm run test:coverage
+npm run test:coverage:ci
+
+# Run db tests
+npm run test:db
 
 # run Playwright tests
 # first time requires installing chromium dependency
