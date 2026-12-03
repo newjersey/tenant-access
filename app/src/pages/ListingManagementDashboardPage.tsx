@@ -7,10 +7,7 @@ import Alert from "@/components/Alert/Alert";
 import ListingCard from "@/components/ListingCard/ListingCard";
 import content from "@/data/content/en/listing-management.json";
 
-type State =
-  | { status: "loading" }
-  | { status: "error" }
-  | { status: "ready"; listings: Listing[] };
+type State = { status: "loading" } | { status: "error" } | { status: "ready"; listings: Listing[] };
 
 function DashboardBody({ state }: { state: State }) {
   switch (state.status) {
