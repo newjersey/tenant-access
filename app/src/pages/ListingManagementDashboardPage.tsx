@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { authUrl } from "@/clients/auth";
 import type { Listing } from "@/clients/listings";
 import { getMyListings } from "@/clients/managerListings";
@@ -9,7 +9,6 @@ import content from "@/data/content/en/listing-management.json";
 
 type State =
   | { status: "loading" }
-  | { status: "signinFailed" }
   | { status: "error" }
   | { status: "ready"; listings: Listing[] };
 
@@ -17,15 +16,6 @@ function DashboardBody({ state }: { state: State }) {
   switch (state.status) {
     case "loading":
       return <p>{content.dashboard.loading}</p>;
-    case "signinFailed":
-      return (
-        <Alert type="error" header={content.dashboard.signinFailedHeader}>
-          {content.dashboard.signinFailed}{" "}
-          <a className="usa-link" href={authUrl("/auth/login")}>
-            {content.dashboard.signin}
-          </a>
-        </Alert>
-      );
     case "error":
       return <Alert type="error">{content.dashboard.error}</Alert>;
     case "ready":
@@ -49,9 +39,6 @@ function DashboardBody({ state }: { state: State }) {
 }
 
 function ListingManagementDashboardPage() {
-  const [searchParams] = useSearchParams();
-  // After a failed sign-in, redirecting again would loop back through ProfileNJ forever
-  const signinFailed = searchParams.get("signin") === "failed";
   const [state, setState] = useState<State>({ status: "loading" });
 
   useEffect(() => {
@@ -61,8 +48,6 @@ function ListingManagementDashboardPage() {
       .then((listings) => {
         if (listings) {
           setState({ status: "ready", listings });
-        } else if (signinFailed) {
-          setState({ status: "signinFailed" });
         } else {
           window.location.assign(authUrl("/auth/login"));
         }
@@ -72,7 +57,7 @@ function ListingManagementDashboardPage() {
       });
 
     return () => controller.abort();
-  }, [signinFailed]);
+  }, []);
 
   return (
     <div className="grid-container padding-bottom-5">

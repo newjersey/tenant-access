@@ -1,14 +1,13 @@
 {
   "heading": "Listing management",
+  "signinFailedHeader": "Sign-in didn't finish",
+  "signinFailed": "We couldn't sign you in. Make sure your email address is verified with your NJ account, then try again.",
   "dashboard": {
     "heading": "Your listings",
     "createNew": "Create New",
     "loading": "Loading your listings…",
     "empty": "You haven't created any listings yet.",
-    "error": "We couldn't load your listings. Please try again later.",
-    "signinFailedHeader": "Sign-in didn't finish",
-    "signinFailed": "We couldn't sign you in. Make sure your email address is verified with your NJ account, then try again.",
-    "signin": "Sign in"
+    "error": "We couldn't load your listings. Please try again later."
   },
   "create": {
     "heading": "Create a listing",

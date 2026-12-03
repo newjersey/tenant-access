@@ -130,8 +130,9 @@ export const login = async (): Promise<APIGatewayProxyResult> => {
 };
 
 export const callback = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
-  const landing = `${requireEnv("APP_URL")}/listing-management-dashboard`;
-  const failed = `${landing}?signin=failed`; // TODO: can this be ${requireEnv("APP_URL")}/listing-management`; instead??
+  const appUrl = requireEnv("APP_URL");
+  const landing = `${appUrl}/listing-management-dashboard`;
+  const failed = `${appUrl}/listing-management?signin=failed`;
   const clearLogin = ["code_verifier", "state", "nonce"].map((name) => cookie(name, "", 0));
   const codeVerifier = readCookie(event, "code_verifier");
   const state = readCookie(event, "state");

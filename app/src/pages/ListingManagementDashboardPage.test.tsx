@@ -64,18 +64,6 @@ describe("ListingManagementDashboardPage", () => {
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/auth/login"));
   });
 
-  it("explains a failed sign-in instead of looping back through it", async () => {
-    mockListings({ ok: false, status: 401 });
-    renderAt("/listing-management-dashboard?signin=failed");
-
-    expect(await screen.findByText(content.dashboard.signinFailedHeader)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: content.dashboard.signin })).toHaveAttribute(
-      "href",
-      "/auth/login",
-    );
-    expect(assign).not.toHaveBeenCalled();
-  });
-
   it("shows an error when the listings can't load", async () => {
     mockListings({ ok: false, status: 500 });
     renderAt();
