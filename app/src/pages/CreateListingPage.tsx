@@ -27,7 +27,7 @@ function CreateListingPage() {
     try {
       const created = await createListing(DUMMY_LISTING);
       if (created) {
-        navigate("/listing-management-dashboard");
+        void navigate("/listing-management-dashboard");
       } else {
         window.location.assign(authUrl("/auth/login"));
       }
