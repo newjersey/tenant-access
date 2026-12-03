@@ -209,7 +209,7 @@ Returns JSON of max-20 listings, plus the total count (max 1001) of listings tha
 
 Increment `page` to get later pages of results. Any number above 50 reverts to 50.
 
-Change `location` (ONLY searches by city name right now), or make it blank to return all locationss
+Change `location` (ONLY searches by city name right now), or make it blank to return all locations
 </details>
 
 <details>
@@ -230,6 +230,12 @@ All the following endpoints are handled by the Auth Lambda.
 * `/auth/logout`: Forwards user to ProfileNJ to Logout. See [below](#logout) for underlying flow.
 
 * `/auth/session`: Returns whether signed in, and any other data from cookie. See [below](#session) for underlying flow.
+</details>
+
+<details>
+<summary><code>/manager/listings</code></summary>
+
+If the `session` Cookie contains a valid token, this returns a JSON of listings owned by the signed-in user.
 </details>
 
 ### Frontend Hosting
