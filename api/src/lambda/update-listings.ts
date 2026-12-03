@@ -14,6 +14,7 @@ const SQS_BATCH_SIZE = 10;
 
 const NEEDS_DETAILS_SQL = `SELECT uid FROM listings
   WHERE shown_to_public
+    AND owner_resident_id IS NULL
     AND (
       details_scraped_at IS NULL
       OR last_updated::date >= (details_scraped_at AT TIME ZONE 'America/New_York')::date
@@ -105,7 +106,8 @@ function buildBatchInsert(batch: Listing[]): { sql: string; values: unknown[] } 
 
   return {
     sql: `INSERT INTO listings (${COLUMNS.join(", ")}) VALUES ${rows.join(", ")}
-      ON CONFLICT (uid) DO UPDATE SET ${UPDATE_SET}`,
+      ON CONFLICT (uid) DO UPDATE SET ${UPDATE_SET}
+      WHERE listings.owner_resident_id IS NULL`,
     values,
   };
 }
@@ -182,7 +184,7 @@ export const handler = async (event: S3Event) => {
     client = await getClient();
 
     const previous = await client.query<{ count: string }>(
-      "SELECT COUNT(*) AS count FROM listings WHERE shown_to_public",
+      "SELECT COUNT(*) AS count FROM listings WHERE shown_to_public AND owner_resident_id IS NULL",
     );
     const previousCount = Number(previous.rows[0].count);
     const floor = Math.max(
@@ -209,7 +211,8 @@ export const handler = async (event: S3Event) => {
     }
 
     const hidden = await client.query(
-      "UPDATE listings SET shown_to_public = false WHERE uid <> ALL($1::int[]) AND shown_to_public",
+      `UPDATE listings SET shown_to_public = false
+        WHERE uid <> ALL($1::int[]) AND shown_to_public AND owner_resident_id IS NULL`,
       [uids],
     );
     const shown = await client.query(

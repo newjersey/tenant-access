@@ -130,12 +130,13 @@ export const login = async (): Promise<APIGatewayProxyResult> => {
 };
 
 export const callback = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
-  const landing = `${requireEnv("APP_URL")}/listing-management`;
+  const landing = `${requireEnv("APP_URL")}/listing-management-dashboard`;
+  const failed = `${landing}?signin=failed`; // TODO: can this be ${requireEnv("APP_URL")}/listing-management`; instead??
   const clearLogin = ["code_verifier", "state", "nonce"].map((name) => cookie(name, "", 0));
   const codeVerifier = readCookie(event, "code_verifier");
   const state = readCookie(event, "state");
   const nonce = readCookie(event, "nonce");
-  if (!codeVerifier || !state || !nonce) return redirect(landing, clearLogin);
+  if (!codeVerifier || !state || !nonce) return redirect(failed, clearLogin);
 
   // The token request's redirect_uri must match the registered one exactly, so rebuild from it
   const currentUrl = new URL(requireEnv("OIDC_REDIRECT_URI"));
@@ -171,7 +172,7 @@ export const callback = async (event: APIGatewayProxyEvent): Promise<APIGatewayP
     return redirect(landing, [...clearLogin, cookie(SESSION_COOKIE, token, maxAge)]);
   } catch (error) {
     console.error("Sign-in callback failed:", error);
-    return redirect(landing, clearLogin);
+    return redirect(failed, clearLogin);
   }
 };
 

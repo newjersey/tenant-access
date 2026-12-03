@@ -30,3 +30,24 @@ export const respond = (
   },
   body: JSON.stringify(body),
 });
+
+export const respondWithCredentials = (
+  statusCode: number,
+  body: unknown,
+  origin: string | undefined,
+): APIGatewayProxyResult => {
+  const cors = corsHeaders(origin);
+  return {
+    statusCode,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      Vary: "Origin",
+      ...cors,
+      ...(cors["Access-Control-Allow-Origin"]
+        ? { "Access-Control-Allow-Credentials": "true" }
+        : {}),
+    },
+    body: JSON.stringify(body),
+  };
+};

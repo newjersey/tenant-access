@@ -502,6 +502,32 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(getSessionLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(getSessionLambda);
 
+    // Serves /manager/listings: the signed-in property manager's own listings
+    const managerListingsLambda = new NodejsFunction(this, "ManagerListingsFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/manager-listings.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 512,
+      reservedConcurrentExecutions: 10,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+        ALLOWED_ORIGINS: props.allowedOrigins,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager"],
+        externalModules: ["aws-sdk", "pg-native"],
+      },
+    });
+
+    database.connections.allowFrom(managerListingsLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(managerListingsLambda);
+
     // clientSecret comes from the ProfileNJ registration and is filled in by hand
     const authSecret = new secretsmanager.Secret(this, "AuthSecret", {
       description: "ProfileNJ OIDC client secret",
@@ -611,6 +637,18 @@ export class TenantAccessStack extends cdk.Stack {
     authResource
       .addResource("session")
       .addMethod("GET", new apigateway.LambdaIntegration(getSessionLambda));
+
+    const managerListingsResource = njHRCApi.root.addResource("manager").addResource("listings", {
+      defaultCorsPreflightOptions: {
+        allowOrigins: props.allowedOrigins.split(",").map((origin) => origin.trim()),
+        allowMethods: ["GET", "POST"],
+        allowHeaders: ["Content-Type"],
+        allowCredentials: true,
+      },
+    });
+    const managerListingsIntegration = new apigateway.LambdaIntegration(managerListingsLambda);
+    managerListingsResource.addMethod("GET", managerListingsIntegration);
+    managerListingsResource.addMethod("POST", managerListingsIntegration);
 
     const photosRole = new iam.Role(this, "PhotosIntegrationRole", {
       assumedBy: new iam.ServicePrincipal("apigateway.amazonaws.com"),

@@ -191,7 +191,7 @@ describe("auth handlers", () => {
         },
       },
     ]);
-    expect(result.headers?.Location).toBe("http://localhost:5173/listing-management");
+    expect(result.headers?.Location).toBe("http://localhost:5173/listing-management-dashboard");
     expect(setCookies(result)).toEqual([
       "code_verifier=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
       "state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
@@ -232,7 +232,7 @@ describe("auth handlers", () => {
     arrange();
     const result = await signIn(VERIFIED_CLAIMS);
 
-    expect(result.headers?.Location).toBe("http://localhost:5173/listing-management");
+    expect(result.headers?.Location).toBe("http://localhost:5173/listing-management-dashboard?signin=failed");
     expect(cookieValue(result, "session")).toBeUndefined();
     expect(console.error).toHaveBeenCalled();
   });
@@ -249,7 +249,7 @@ describe("auth handlers", () => {
     const cookies = loginCookies(await auth.login());
     const result = await auth.callback(makeEvent(cookies, { code: "abc", state: "other" }));
 
-    expect(result.headers?.Location).toBe("http://localhost:5173/listing-management");
+    expect(result.headers?.Location).toBe("http://localhost:5173/listing-management-dashboard?signin=failed");
     expect(cookieValue(result, "session")).toBeUndefined();
     expect(invokeMock).not.toHaveBeenCalled();
   });
@@ -257,7 +257,7 @@ describe("auth handlers", () => {
   it("ignores a callback when there's no login cookies", async () => {
     const result = await auth.callback(makeEvent(undefined, { code: "abc" }));
 
-    expect(result.headers?.Location).toBe("http://localhost:5173/listing-management");
+    expect(result.headers?.Location).toBe("http://localhost:5173/listing-management-dashboard?signin=failed");
     expect(oidc.authorizationCodeGrant).not.toHaveBeenCalled();
   });
 
@@ -314,7 +314,7 @@ describe("auth handlers", () => {
       (await auth.handler(event(resource))).headers?.Location;
 
     expect(await location("/auth/login")).toBe("https://idp.test/authorize");
-    expect(await location("/auth/callback")).toBe("http://localhost:5173/listing-management");
+    expect(await location("/auth/callback")).toBe("http://localhost:5173/listing-management-dashboard?signin=failed");
     expect(await location("/auth/logout")).toBe("https://idp.test/logout");
   });
 
