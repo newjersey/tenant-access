@@ -235,7 +235,11 @@ All the following endpoints are handled by the Auth Lambda.
 <details>
 <summary><code>/manager/listings</code></summary>
 
+GET:
 If the `session` Cookie contains a valid token, this returns a JSON of listings owned by the signed-in user.
+
+POST:
+If the `session` Cookie contains a valid token, this creates a new listing associated with the signed-in user.
 </details>
 
 ### Frontend Hosting
