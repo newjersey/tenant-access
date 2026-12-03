@@ -1,9 +1,10 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { oidc } = vi.hoisted(() => ({
   oidc: {
     discovery: vi.fn(async () => ({ issuer: "fake" })),
+    enableNonRepudiationChecks: vi.fn(),
     randomPKCECodeVerifier: vi.fn(() => "verifier"),
     randomState: vi.fn(() => "state"),
     randomNonce: vi.fn(() => "nonce"),
@@ -14,7 +15,7 @@ const { oidc } = vi.hoisted(() => ({
   },
 }));
 
-const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn() }));
+const { sendMock, invokeMock } = vi.hoisted(() => ({ sendMock: vi.fn(), invokeMock: vi.fn() }));
 
 vi.mock("openid-client", () => oidc);
 
@@ -30,7 +31,34 @@ vi.mock("@aws-sdk/client-secrets-manager", () => ({
   },
 }));
 
+vi.mock("@aws-sdk/client-lambda", () => ({
+  LambdaClient: class {
+    send = invokeMock;
+  },
+  InvokeCommand: class {
+    input: unknown;
+    constructor(input: unknown) {
+      this.input = input;
+    }
+  },
+}));
+
 let auth: typeof import("./auth.js");
+
+const NOW = new Date("2026-11-30T12:00:00.000Z");
+const NOW_SECONDS = NOW.getTime() / 1000;
+const RESIDENT_ID = "00000000-0000-4000-8000-000000000001";
+
+// Shaped like a real ProfileNJ Sandbox ID token, with a one-hour exp
+const VERIFIED_CLAIMS = {
+  "https://profile.nj.gov/claims/resident_id": RESIDENT_ID,
+  iss: "https://idp.test/",
+  sub: "auth0|user-1",
+  email: "pat@example.com",
+  email_verified: true,
+  phone_number: "+16095550100",
+  exp: NOW_SECONDS + 3600,
+};
 
 const makeEvent = (
   cookie?: string,
@@ -46,9 +74,7 @@ const setCookies = (result: APIGatewayProxyResult) =>
   (result.multiValueHeaders?.["Set-Cookie"] ?? []) as string[];
 
 const cookieValue = (result: APIGatewayProxyResult, name: string) =>
-  setCookies(result)
-    .find((cookie) => cookie.startsWith(`${name}=`))
-    ?.split(";")[0];
+  setCookies(result).find((cookie) => cookie.startsWith(`${name}=`));
 
 // What the browser would send back after login sets its cookies
 const loginCookies = (result: APIGatewayProxyResult) =>
@@ -56,8 +82,17 @@ const loginCookies = (result: APIGatewayProxyResult) =>
     .map((cookie) => cookie.split(";")[0])
     .join("; ");
 
-const sessionBody = async (cookie?: string) =>
-  JSON.parse((await auth.session(makeEvent(cookie))).body);
+// What Lambda's Invoke API returns: a JSON payload, plus FunctionError if the handler threw
+const invokeResult = (body: unknown, functionError?: string) => ({
+  FunctionError: functionError,
+  Payload: { transformToString: () => JSON.stringify(body) },
+});
+
+const invokedRequests = () =>
+  invokeMock.mock.calls.map(([command]) => ({
+    ...command.input,
+    Payload: JSON.parse(command.input.Payload),
+  }));
 
 const signIn = async (claims: Record<string, unknown> | undefined) => {
   oidc.authorizationCodeGrant.mockResolvedValue({ claims: () => claims });
@@ -69,17 +104,22 @@ describe("auth handlers", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     vi.stubEnv("OIDC_ISSUER", "https://idp.test/");
     vi.stubEnv("OIDC_CLIENT_ID", "client");
     vi.stubEnv("OIDC_CLIENT_SECRET", "secret");
     vi.stubEnv("OIDC_REDIRECT_URI", "http://localhost:5173/auth/callback");
     vi.stubEnv("APP_URL", "http://localhost:5173");
-    vi.stubEnv("SESSION_SECRET", "test-secret");
-    vi.stubEnv("ALLOWED_ORIGINS", "https://app.example.gov");
+    vi.stubEnv("SESSION_STORE_FUNCTION", "session-store");
+    invokeMock.mockResolvedValue(invokeResult({ token: "token-1" }));
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     vi.resetModules();
     auth = await import("./auth.js");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("redirects to the IdP with PKCE, state, and nonce, and remembers them in a cookie", async () => {
@@ -102,12 +142,13 @@ describe("auth handlers", () => {
     ]);
   });
 
-  it("discovers the IdP once across requests", async () => {
+  it("discovers the IdP once across requests, and verifies ID token signatures", async () => {
     await auth.login();
     await auth.login();
 
     expect(oidc.discovery).toHaveBeenCalledTimes(1);
     expect(oidc.discovery).toHaveBeenCalledWith(new URL("https://idp.test/"), "client", "secret");
+    expect(oidc.enableNonRepudiationChecks).toHaveBeenCalledWith({ issuer: "fake" });
   });
 
   it("marks cookies Secure when the app is served over https", async () => {
@@ -123,8 +164,8 @@ describe("auth handlers", () => {
     await expect(auth.login()).rejects.toThrow("OIDC_ISSUER is not set");
   });
 
-  it("exchanges the code and starts a session on callback", async () => {
-    const result = await signIn({ sub: "user-1", email: "pat@example.com" });
+  it("exchanges the code, starts a session that ends with the ID token, and sets its token", async () => {
+    const result = await signIn(VERIFIED_CLAIMS);
 
     expect(oidc.authorizationCodeGrant).toHaveBeenCalledWith(
       expect.anything(),
@@ -136,21 +177,62 @@ describe("auth handlers", () => {
         idTokenExpected: true,
       },
     );
+    expect(invokedRequests()).toEqual([
+      {
+        FunctionName: "session-store",
+        Payload: {
+          action: "start",
+          claims: {
+            residentId: RESIDENT_ID,
+            email: "pat@example.com",
+            phoneNumber: "+16095550100",
+          },
+          expiresAt: "2026-11-30T13:00:00.000Z",
+        },
+      },
+    ]);
     expect(result.headers?.Location).toBe("http://localhost:5173/listing-management");
-    expect(setCookies(result).slice(0, 3)).toEqual([
+    expect(setCookies(result)).toEqual([
       "code_verifier=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
       "state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
       "nonce=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+      "session=token-1; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600",
     ]);
-    expect(await sessionBody(cookieValue(result, "session"))).toEqual({
-      signedIn: true,
-      email: "pat@example.com",
-    });
   });
 
-  it("does not start a session when the ID token has no email", async () => {
-    const result = await signIn({ sub: "user-1" });
+  it("follows ProfileNJ's expiration", async () => {
+    const result = await signIn({ ...VERIFIED_CLAIMS, exp: NOW_SECONDS + 24 * 60 * 60 });
 
+    expect(invokedRequests()[0].Payload.expiresAt).toBe("2026-12-01T12:00:00.000Z");
+    expect(cookieValue(result, "session")).toMatch(/Max-Age=86400$/);
+  });
+
+  it.each([
+    [
+      "no resident_id",
+      { ...VERIFIED_CLAIMS, "https://profile.nj.gov/claims/resident_id": undefined },
+    ],
+    ["no email", { ...VERIFIED_CLAIMS, email: undefined }],
+    ["an unverified email", { ...VERIFIED_CLAIMS, email_verified: false }],
+    ["no email_verified", { ...VERIFIED_CLAIMS, email_verified: undefined }],
+    ["no phone_number", { ...VERIFIED_CLAIMS, phone_number: undefined }],
+  ])("does not start a session when the ID token has %s", async (_, claims) => {
+    const result = await signIn(claims);
+
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(cookieValue(result, "session")).toBeUndefined();
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["throws", () => invokeMock.mockResolvedValue(invokeResult({}, "Unhandled"))],
+    ["can't be reached", () => invokeMock.mockRejectedValue(new Error("network down"))],
+    ["returns no token", () => invokeMock.mockResolvedValue(invokeResult({}))],
+  ])("does not start a session when the session store %s", async (_, arrange) => {
+    arrange();
+    const result = await signIn(VERIFIED_CLAIMS);
+
+    expect(result.headers?.Location).toBe("http://localhost:5173/listing-management");
     expect(cookieValue(result, "session")).toBeUndefined();
     expect(console.error).toHaveBeenCalled();
   });
@@ -169,6 +251,7 @@ describe("auth handlers", () => {
 
     expect(result.headers?.Location).toBe("http://localhost:5173/listing-management");
     expect(cookieValue(result, "session")).toBeUndefined();
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 
   it("ignores a callback when there's no login cookies", async () => {
@@ -178,27 +261,12 @@ describe("auth handlers", () => {
     expect(oidc.authorizationCodeGrant).not.toHaveBeenCalled();
   });
 
-  it("reports signed out with no, tampered, or expired session cookies", async () => {
-    const signedIn = await signIn({ sub: "user-1", email: "pat@example.com" });
-    const session = cookieValue(signedIn, "session") as string;
-    const [name, value] = session.split("=");
-    const [payload, signature] = value.split(".");
-    const forged = Buffer.from(
-      JSON.stringify({ sub: "x", email: "x@example.com", expiresAt: Date.now() + 60_000 }),
-    ).toString("base64url");
+  it("ends the stored session, clears the cookie, and redirects to the IdP's end-session endpoint on logout", async () => {
+    const result = await auth.logout(makeEvent("session=token-1"));
 
-    expect(await sessionBody()).toEqual({ signedIn: false });
-    expect(await sessionBody(`${name}=${forged}.${signature}`)).toEqual({ signedIn: false });
-    expect(await sessionBody(`${name}=${payload}`)).toEqual({ signedIn: false });
-
-    vi.useFakeTimers({ now: Date.now() + 9 * 60 * 60 * 1000 });
-    expect(await sessionBody(session)).toEqual({ signedIn: false });
-    vi.useRealTimers();
-  });
-
-  it("clears the session and redirects to the IdP's end-session endpoint on logout", async () => {
-    const result = await auth.logout();
-
+    expect(invokedRequests()).toEqual([
+      { FunctionName: "session-store", Payload: { action: "end", token: "token-1" } },
+    ]);
     expect(oidc.buildEndSessionUrl).toHaveBeenCalledWith(expect.anything(), {
       post_logout_redirect_uri: "http://localhost:5173",
     });
@@ -206,24 +274,38 @@ describe("auth handlers", () => {
     expect(setCookies(result)).toEqual(["session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"]);
   });
 
-  it("never caches the session response", async () => {
-    const result = await auth.session(makeEvent());
+  it("logs out without the session store when there's no session cookie", async () => {
+    const result = await auth.logout(makeEvent());
 
-    expect(result.headers?.["Cache-Control"]).toBe("no-store");
+    expect(invokeMock).not.toHaveBeenCalled();
+    expect(result.headers?.Location).toBe("https://idp.test/logout");
   });
 
-  it("lets allowed origins read the session with credentials", async () => {
-    const allowed = await auth.session(
-      makeEvent(undefined, {}, { origin: "https://app.example.gov" }),
-    );
-    const other = await auth.session(makeEvent(undefined, {}, { origin: "https://evil.example" }));
+  it("still logs out of ProfileNJ when ending the stored session fails", async () => {
+    invokeMock.mockRejectedValue(new Error("network down"));
 
-    expect(allowed.headers).toMatchObject({
-      "Access-Control-Allow-Origin": "https://app.example.gov",
-      "Access-Control-Allow-Credentials": "true",
-    });
-    expect(other.headers).not.toHaveProperty("Access-Control-Allow-Origin");
-    expect(other.headers).not.toHaveProperty("Access-Control-Allow-Credentials");
+    const result = await auth.logout(makeEvent("session=token-1"));
+
+    expect(result.headers?.Location).toBe("https://idp.test/logout");
+    expect(setCookies(result)).toEqual(["session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"]);
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it("uses a replacement session store, like the dev server's", async () => {
+    const start = vi.fn(async () => "local-token");
+    const end = vi.fn(async () => {});
+    auth.setSessionStore({ start, end });
+
+    const result = await signIn(VERIFIED_CLAIMS);
+    await auth.logout(makeEvent("session=local-token"));
+
+    expect(cookieValue(result, "session")).toMatch(/^session=local-token;/);
+    expect(start).toHaveBeenCalledWith(
+      { residentId: RESIDENT_ID, email: "pat@example.com", phoneNumber: "+16095550100" },
+      new Date("2026-11-30T13:00:00.000Z"),
+    );
+    expect(end).toHaveBeenCalledWith("local-token");
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 
   it("dispatches each API Gateway resource to its route", async () => {
@@ -234,24 +316,21 @@ describe("auth handlers", () => {
     expect(await location("/auth/login")).toBe("https://idp.test/authorize");
     expect(await location("/auth/callback")).toBe("http://localhost:5173/listing-management");
     expect(await location("/auth/logout")).toBe("https://idp.test/logout");
-    expect((await auth.handler(event("/auth/session"))).statusCode).toBe(200);
-    expect((await auth.handler(event("/auth/elsewhere"))).statusCode).toBe(404);
   });
 
-  describe("when deployed, without secrets in the environment", () => {
+  describe("when deployed, without the client secret in the environment", () => {
     beforeEach(() => {
       vi.stubEnv("OIDC_CLIENT_SECRET", "");
-      vi.stubEnv("SESSION_SECRET", "");
       vi.stubEnv("AUTH_SECRET_ARN", "arn:aws:secretsmanager:us-east-1:123:secret:auth");
     });
 
-    it("reads them from Secrets Manager once", async () => {
+    it("reads it from Secrets Manager once", async () => {
       sendMock.mockResolvedValue({
-        SecretString: JSON.stringify({ clientSecret: "from-sm", sessionSecret: "signing-key" }),
+        SecretString: JSON.stringify({ clientSecret: "from-sm" }),
       });
 
       await auth.login();
-      await auth.session(makeEvent());
+      await auth.login();
 
       expect(sendMock).toHaveBeenCalledTimes(1);
       expect(sendMock.mock.calls[0][0].input).toEqual({
@@ -261,11 +340,11 @@ describe("auth handlers", () => {
     });
 
     it("fails, then retries, while the client secret has not been filled in", async () => {
-      sendMock.mockResolvedValueOnce({ SecretString: JSON.stringify({ sessionSecret: "key" }) });
-      await expect(auth.session(makeEvent())).rejects.toThrow("clientSecret and sessionSecret");
+      sendMock.mockResolvedValueOnce({ SecretString: JSON.stringify({ clientSecret: "" }) });
+      await expect(auth.login()).rejects.toThrow("Auth secret has no clientSecret");
 
       sendMock.mockResolvedValueOnce({});
-      await expect(auth.session(makeEvent())).rejects.toThrow("clientSecret and sessionSecret");
+      await expect(auth.login()).rejects.toThrow("Auth secret has no clientSecret");
 
       expect(sendMock).toHaveBeenCalledTimes(2);
     });

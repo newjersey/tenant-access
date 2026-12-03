@@ -376,16 +376,16 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(updateGeocodesLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(updateGeocodesLambda);
 
-    const queryLambda = new NodejsFunction(this, "QueryListingsFunction", {
+    const debugQueryLambda = new NodejsFunction(this, "DebugQueryFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,
-      entry: "src/lambda/query-listings.ts",
+      entry: "src/lambda/debug-query.ts",
       handler: "handler",
       vpc,
       vpcSubnets: {
         subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
       },
       timeout: cdk.Duration.minutes(1),
-      memorySize: 256,
+      memorySize: 1024,
       environment: {
         DB_HOST: database.instanceEndpoint.hostname,
         DB_SECRET_ARN: dbCredentials.secretArn,
@@ -397,9 +397,9 @@ export class TenantAccessStack extends cdk.Stack {
       },
     });
 
-    dataBucket.grantPut(queryLambda, "query-results/*");
-    database.connections.allowFrom(queryLambda, ec2.Port.tcp(5432));
-    dbCredentials.grantRead(queryLambda);
+    dataBucket.grantPut(debugQueryLambda, "query-results/*");
+    database.connections.allowFrom(debugQueryLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(debugQueryLambda);
 
     const searchLambda = new NodejsFunction(this, "SearchListingsFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,
@@ -451,25 +451,70 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(getListingLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(getListingLambda);
 
-    // clientSecret comes from the ProfileNJ registration and is filled in by hand after the
-    // first deploy; sessionSecret signs the session cookie
-    const authSecret = new secretsmanager.Secret(this, "AuthSecret", {
-      description: "ProfileNJ OIDC client secret and session-cookie signing key",
-      generateSecretString: {
-        secretStringTemplate: JSON.stringify({ clientSecret: "" }),
-        generateStringKey: "sessionSecret",
-        excludePunctuation: true,
-        passwordLength: 64,
+    // Starts and ends sessions. No API route: only the auth Lambda invokes it.
+    const sessionStoreLambda = new NodejsFunction(this, "SessionStoreFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/session-store.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 512,
+      reservedConcurrentExecutions: 10,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager"],
+        externalModules: ["aws-sdk", "pg-native"],
       },
     });
 
+    database.connections.allowFrom(sessionStoreLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(sessionStoreLambda);
+
+    // Serves /auth/session
+    const getSessionLambda = new NodejsFunction(this, "GetSessionFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/get-session.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 512,
+      reservedConcurrentExecutions: 10,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+        ALLOWED_ORIGINS: props.allowedOrigins,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager"],
+        externalModules: ["aws-sdk", "pg-native"],
+      },
+    });
+
+    database.connections.allowFrom(getSessionLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(getSessionLambda);
+
+    // clientSecret comes from the ProfileNJ registration and is filled in by hand
+    const authSecret = new secretsmanager.Secret(this, "AuthSecret", {
+      description: "ProfileNJ OIDC client secret",
+      secretObjectValue: { clientSecret: cdk.SecretValue.unsafePlainText("") },
+    });
+
     // Outside the VPC on purpose: it needs to reach ProfileNJ, the VPC has no NAT gateway,
-    // and it never touches the database
+    // invokes the session store lambda for db access
     const authLambda = new NodejsFunction(this, "AuthFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,
       entry: "src/lambda/auth.ts",
       handler: "handler",
-      timeout: cdk.Duration.seconds(10),
+      timeout: cdk.Duration.seconds(20),
       memorySize: 512,
       reservedConcurrentExecutions: 10,
       environment: {
@@ -478,15 +523,16 @@ export class TenantAccessStack extends cdk.Stack {
         OIDC_REDIRECT_URI: `https://${props.apiDomain.name}/auth/callback`,
         APP_URL: props.auth.appUrl,
         AUTH_SECRET_ARN: authSecret.secretArn,
-        ALLOWED_ORIGINS: props.allowedOrigins,
+        SESSION_STORE_FUNCTION: sessionStoreLambda.functionName,
       },
       bundling: {
-        nodeModules: ["@aws-sdk/client-secrets-manager"],
+        nodeModules: ["@aws-sdk/client-lambda", "@aws-sdk/client-secrets-manager"],
         externalModules: ["aws-sdk"],
       },
     });
 
     authSecret.grantRead(authLambda);
+    sessionStoreLambda.grantInvoke(authLambda);
 
     // Requests only arrive from OIT's load balancer
     const njHRCApi = new apigateway.RestApi(this, "NJHRCApi", {
@@ -559,9 +605,12 @@ export class TenantAccessStack extends cdk.Stack {
     // ProfileNJ sends the browser back to /auth/callback, registered as allowed_callback_urls
     const authResource = njHRCApi.root.addResource("auth");
     const authIntegration = new apigateway.LambdaIntegration(authLambda);
-    for (const route of ["login", "callback", "logout", "session"]) {
+    for (const route of ["login", "callback", "logout"]) {
       authResource.addResource(route).addMethod("GET", authIntegration);
     }
+    authResource
+      .addResource("session")
+      .addMethod("GET", new apigateway.LambdaIntegration(getSessionLambda));
 
     const photosRole = new iam.Role(this, "PhotosIntegrationRole", {
       assumedBy: new iam.ServicePrincipal("apigateway.amazonaws.com"),
@@ -682,6 +731,20 @@ export class TenantAccessStack extends cdk.Stack {
     amplifyServerErrorAlarm.addAlarmAction(new cwActions.SnsAction(alertsTopic));
     amplifyServerErrorAlarm.addOkAction(new cwActions.SnsAction(alertsTopic));
 
+    const authErrorAlarm = authLambda
+      .metricErrors({ statistic: "Sum", period: cdk.Duration.minutes(5) })
+      .createAlarm(this, "AuthErrorAlarm", {
+        alarmName: "TenantAccess-Auth-Errors",
+        alarmDescription: "The auth Lambda failed a request, which reaches the browser as a 5xx.",
+        threshold: 1,
+        evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+
+    authErrorAlarm.addAlarmAction(new cwActions.SnsAction(alertsTopic));
+    authErrorAlarm.addOkAction(new cwActions.SnsAction(alertsTopic));
+
     const alertsDestination = new destinations.SnsDestination(alertsTopic);
 
     // todo: once stable, add scrapeDetailsLambda and updateDetailsLambda
@@ -777,9 +840,9 @@ export class TenantAccessStack extends cdk.Stack {
       description: "Name of update-listings Lambda function",
     });
 
-    new cdk.CfnOutput(this, "QueryListingsLambdaName", {
-      value: queryLambda.functionName,
-      description: "Name of query-listings Lambda function",
+    new cdk.CfnOutput(this, "DebugQueryLambdaName", {
+      value: debugQueryLambda.functionName,
+      description: "Read-only SQL for debugging; invoke only",
     });
 
     new cdk.CfnOutput(this, "ScrapeListingsLambdaName", {

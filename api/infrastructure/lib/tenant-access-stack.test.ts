@@ -136,6 +136,7 @@ describe("TenantAccessStack", () => {
           OIDC_REDIRECT_URI: "https://api.example.com/auth/callback",
           APP_URL: "https://app.example.com",
           AUTH_SECRET_ARN: { Ref: Match.stringLikeRegexp("AuthSecret") },
+          SESSION_STORE_FUNCTION: { Ref: Match.stringLikeRegexp("SessionStoreFunction") },
           OIDC_CLIENT_SECRET: Match.absent(),
           SESSION_SECRET: Match.absent(),
         }),
@@ -145,6 +146,11 @@ describe("TenantAccessStack", () => {
     for (const route of ["login", "callback", "logout", "session"]) {
       template.hasResourceProperties("AWS::ApiGateway::Resource", { PathPart: route });
     }
+
+    template.hasResourceProperties("AWS::SecretsManager::Secret", {
+      SecretString: JSON.stringify({ clientSecret: "" }),
+      GenerateSecretString: Match.absent(),
+    });
   });
 
   it("emails the alert address when the Amplify 5xx alarm fires or clears", () => {

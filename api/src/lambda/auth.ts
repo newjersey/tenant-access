@@ -1,23 +1,19 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import * as client from "openid-client";
-import { corsHeaders, headerValue } from "./http-response.js";
+import { readCookie, SESSION_COOKIE } from "./cookies.js";
+import type { ResidentClaims } from "./property-manager-sessions.js";
+import type { SessionStoreRequest } from "./session-store.js";
 
 const SCOPE = "openid email phone";
-const SESSION_COOKIE = "session";
-const SESSION_SECONDS = 8 * 60 * 60;
+// ProfileNJ's stable key for a resident; its docs say to use this rather than sub
+const RESIDENT_ID_CLAIM = "https://profile.nj.gov/claims/resident_id";
 const LOGIN_SECONDS = 10 * 60;
 
-interface Session {
-  sub: string;
-  email: string;
-  expiresAt: number;
-}
-
-interface AuthSecrets {
-  clientSecret: string;
-  sessionSecret: string;
+export interface SessionStore {
+  start(claims: ResidentClaims, expiresAt: Date): Promise<string>;
+  end(token: string): Promise<void>;
 }
 
 const requireEnv = (name: string): string => {
@@ -26,67 +22,78 @@ const requireEnv = (name: string): string => {
   return value;
 };
 
-let cachedSecrets: Promise<AuthSecrets> | undefined;
+let cachedClientSecret: Promise<string> | undefined;
 let config: client.Configuration | undefined;
 
 const secretsClient = new SecretsManagerClient();
+const lambdaClient = new LambdaClient();
 
-const getSecrets = (): Promise<AuthSecrets> => {
+const getClientSecret = (): Promise<string> => {
   // For tests and the local dev server, not dev or production
-  const { OIDC_CLIENT_SECRET, SESSION_SECRET } = process.env;
-  if (OIDC_CLIENT_SECRET && SESSION_SECRET) {
-    return Promise.resolve({ clientSecret: OIDC_CLIENT_SECRET, sessionSecret: SESSION_SECRET });
-  }
+  const { OIDC_CLIENT_SECRET } = process.env;
+  if (OIDC_CLIENT_SECRET) return Promise.resolve(OIDC_CLIENT_SECRET);
 
-  cachedSecrets ??= (async () => {
+  cachedClientSecret ??= (async () => {
     const response = await secretsClient.send(
       new GetSecretValueCommand({ SecretId: requireEnv("AUTH_SECRET_ARN") }),
     );
-    const secrets: Partial<AuthSecrets> = JSON.parse(response.SecretString ?? "{}");
-    if (!secrets.clientSecret || !secrets.sessionSecret) {
-      throw new Error("Auth secret needs both clientSecret and sessionSecret");
-    }
-    return secrets as AuthSecrets;
+    const { clientSecret } = JSON.parse(response.SecretString ?? "{}");
+    if (!clientSecret) throw new Error("Auth secret has no clientSecret");
+    return clientSecret as string;
   })().catch((error) => {
-    cachedSecrets = undefined;
+    cachedClientSecret = undefined;
     throw error;
   });
-  return cachedSecrets;
+  return cachedClientSecret;
 };
 
 // Lazy so a cold start doesn't pay for discovery until a request needs it
 const getConfig = async (): Promise<client.Configuration> => {
-  config ??= await client.discovery(
-    new URL(requireEnv("OIDC_ISSUER")),
-    requireEnv("OIDC_CLIENT_ID"),
-    (await getSecrets()).clientSecret,
-  );
+  if (!config) {
+    const discovered = await client.discovery(
+      new URL(requireEnv("OIDC_ISSUER")),
+      requireEnv("OIDC_CLIENT_ID"),
+      await getClientSecret(),
+    );
+    // ProfileNJ says to verify ID token signatures. openid-client skips that by default for
+    // tokens fetched directly from the token endpoint over TLS.
+    client.enableNonRepudiationChecks(discovered);
+    config = discovered;
+  }
   return config;
 };
 
-const sign = (payload: string, secret: string): string =>
-  createHmac("sha256", secret).update(payload).digest("base64url");
-
-const attachSignature = (data: Session, secret: string): string => {
-  const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
-  return `${payload}.${sign(payload, secret)}`;
+// The database is only reachable from inside the VPC, so sessions live behind a Lambda there
+const invokeSessionStore = async (request: SessionStoreRequest): Promise<{ token?: string }> => {
+  const response = await lambdaClient.send(
+    new InvokeCommand({
+      FunctionName: requireEnv("SESSION_STORE_FUNCTION"),
+      Payload: JSON.stringify(request),
+    }),
+  );
+  const payload = response.Payload?.transformToString() ?? "";
+  if (response.FunctionError) throw new Error(`Session store failed: ${payload}`);
+  return JSON.parse(payload);
 };
 
-const checkSignature = <T>(value: string | undefined, secret: string): T | undefined => {
-  const [payload, signature] = value?.split(".") ?? [];
-  if (!payload || !signature) return undefined;
-  const expected = Buffer.from(sign(payload, secret));
-  const actual = Buffer.from(signature);
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return undefined;
-  return JSON.parse(Buffer.from(payload, "base64url").toString());
+let sessionStore: SessionStore = {
+  start: async (claims, expiresAt) => {
+    const { token } = await invokeSessionStore({
+      action: "start",
+      claims,
+      expiresAt: expiresAt.toISOString(),
+    });
+    if (!token) throw new Error("Session store returned no token");
+    return token;
+  },
+  end: async (token) => {
+    await invokeSessionStore({ action: "end", token });
+  },
 };
 
-const readCookie = (event: APIGatewayProxyEvent, name: string): string | undefined => {
-  for (const part of (headerValue(event, "cookie") ?? "").split(";")) {
-    const [key, ...rest] = part.trim().split("=");
-    if (key === name) return rest.join("=");
-  }
-  return undefined;
+// For the local dev server, which has no Lambda or database
+export const setSessionStore = (store: SessionStore): void => {
+  sessionStore = store;
 };
 
 const cookie = (name: string, value: string, maxAge: number): string => {
@@ -145,66 +152,48 @@ export const callback = async (event: APIGatewayProxyEvent): Promise<APIGatewayP
     });
     const claims = tokens.claims();
     if (!claims) throw new Error("Token response had no ID token");
+    const residentId = claims[RESIDENT_ID_CLAIM];
+    if (typeof residentId !== "string") throw new Error("ID token had no resident_id");
     if (typeof claims.email !== "string") throw new Error("ID token had no email");
+    if (typeof claims.phone_number !== "string") throw new Error("ID token had no phone_number");
+    if (claims.email_verified !== true) throw new Error("ID token email is not verified");
 
-    const session: Session = {
-      sub: claims.sub,
-      email: claims.email,
-      expiresAt: Date.now() + SESSION_SECONDS * 1000,
-    };
-    return redirect(landing, [
-      ...clearLogin,
-      cookie(
-        SESSION_COOKIE,
-        attachSignature(session, (await getSecrets()).sessionSecret),
-        SESSION_SECONDS,
-      ),
-    ]);
+    const expiresAt = claims.exp * 1000;
+    const token = await sessionStore.start(
+      {
+        residentId,
+        email: claims.email,
+        phoneNumber: claims.phone_number,
+      },
+      new Date(expiresAt),
+    );
+    const maxAge = Math.floor((expiresAt - Date.now()) / 1000);
+    return redirect(landing, [...clearLogin, cookie(SESSION_COOKIE, token, maxAge)]);
   } catch (error) {
     console.error("Sign-in callback failed:", error);
     return redirect(landing, clearLogin);
   }
 };
 
-export const logout = async (): Promise<APIGatewayProxyResult> => {
+export const logout = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
+  const token = readCookie(event, SESSION_COOKIE);
+  if (token) {
+    // Sign out of ProfileNJ even if this fails. The row stops working at its expiry anyway.
+    await sessionStore.end(token).catch((error) => console.error("Ending session failed:", error));
+  }
   const endSessionUrl = client.buildEndSessionUrl(await getConfig(), {
     post_logout_redirect_uri: requireEnv("APP_URL"),
   });
   return redirect(endSessionUrl.href, [cookie(SESSION_COOKIE, "", 0)]);
 };
 
-export const session = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
-  const { sessionSecret } = await getSecrets();
-  const current = checkSignature<Session>(readCookie(event, SESSION_COOKIE), sessionSecret);
-  const body =
-    current && current.expiresAt > Date.now()
-      ? { signedIn: true, email: current.email }
-      : { signedIn: false };
-  // The app calls this cross-origin (but same-site), with the session cookie
-  const cors = corsHeaders(headerValue(event, "origin"));
-  return {
-    statusCode: 200,
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store",
-      Vary: "Origin",
-      ...cors,
-      ...(cors["Access-Control-Allow-Origin"]
-        ? { "Access-Control-Allow-Credentials": "true" }
-        : {}),
-    },
-    body: JSON.stringify(body),
-  };
-};
-
+// /auth/session is served by get-session.ts, inside the VPC
 const ROUTES: Record<string, (event: APIGatewayProxyEvent) => Promise<APIGatewayProxyResult>> = {
   "/auth/login": login,
   "/auth/callback": callback,
   "/auth/logout": logout,
-  "/auth/session": session,
 };
 
-// One function serves every /auth route, so discovery and secrets are shared once warm
 export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
   const route = ROUTES[event.resource];
   return route ? route(event) : { statusCode: 404, body: "" };
