@@ -731,6 +731,20 @@ export class TenantAccessStack extends cdk.Stack {
     amplifyServerErrorAlarm.addAlarmAction(new cwActions.SnsAction(alertsTopic));
     amplifyServerErrorAlarm.addOkAction(new cwActions.SnsAction(alertsTopic));
 
+    const authErrorAlarm = authLambda
+      .metricErrors({ statistic: "Sum", period: cdk.Duration.minutes(5) })
+      .createAlarm(this, "AuthErrorAlarm", {
+        alarmName: "TenantAccess-Auth-Errors",
+        alarmDescription: "The auth Lambda failed a request, which reaches the browser as a 5xx.",
+        threshold: 1,
+        evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+
+    authErrorAlarm.addAlarmAction(new cwActions.SnsAction(alertsTopic));
+    authErrorAlarm.addOkAction(new cwActions.SnsAction(alertsTopic));
+
     const alertsDestination = new destinations.SnsDestination(alertsTopic);
 
     // todo: once stable, add scrapeDetailsLambda and updateDetailsLambda
