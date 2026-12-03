@@ -116,7 +116,7 @@ describe("getClient", () => {
 
   it("takes credentials from the environment and skips SSL for local databases", async () => {
     process.env.DB_USER = "tenantadmin";
-    process.env.DB_PASSWORD = "localtestonly";
+    process.env.DB_PASSWORD = "localdb";
     process.env.DB_PORT = "55432";
     process.env.DB_NAME = "tenantaccess";
     process.env.DB_SSL = "disable";
