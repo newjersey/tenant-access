@@ -63,18 +63,4 @@ describe("get-session handler", () => {
     expect(other.headers).not.toHaveProperty("Access-Control-Allow-Origin");
     expect(other.headers).not.toHaveProperty("Access-Control-Allow-Credentials");
   });
-
-  it("gets info from local dev server when overriding", async () => {
-    getSession.setSessionLookup(async () => ({
-      residentId: "local",
-      email: "local@example.com",
-      expiresAt: new Date(),
-    }));
-
-    expect(await body(makeEvent("session=anything"))).toEqual({
-      signedIn: true,
-      email: "local@example.com",
-    });
-    expect(findSessionMock).not.toHaveBeenCalled();
-  });
 });

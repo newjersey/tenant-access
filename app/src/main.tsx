@@ -6,8 +6,10 @@ import "@/index.css";
 import App from "@/App.tsx";
 import ErrorFallback from "@/components/ErrorBoundary/ErrorFallback";
 import RouteErrorFallback from "@/components/ErrorBoundary/RouteErrorFallback";
+import CreateListingPage from "@/pages/CreateListingPage";
 import HomePage from "@/pages/HomePage";
 import ListingDetailPage from "@/pages/ListingDetailPage";
+import ListingManagementDashboardPage from "@/pages/ListingManagementDashboardPage";
 import ListingManagementPage from "@/pages/ListingManagementPage";
 import SearchResultsPage from "@/pages/SearchResultsPage";
 import NotFoundPage from "./pages/NotFoundPage";
@@ -33,6 +35,14 @@ const router = createBrowserRouter([
       {
         path: "listing-management",
         element: <ListingManagementPage />,
+      },
+      {
+        path: "listing-management-dashboard",
+        element: <ListingManagementDashboardPage />,
+      },
+      {
+        path: "listing-management-dashboard/new",
+        element: <CreateListingPage />,
       },
       {
         path: "*",

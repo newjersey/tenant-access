@@ -115,6 +115,14 @@ describe("ListingDetailPage", () => {
     );
   });
 
+  it("has no original-listing link for a listing created on this platform", async () => {
+    getListingMock.mockResolvedValue(makeListing({ fullListingUrl: null }));
+    renderAt(["/listings/7"]);
+
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("link", { name: content.original_listing })).not.toBeInTheDocument();
+  });
+
   it("leaves out sections there's no data for", async () => {
     getListingMock.mockResolvedValue(makeListing({ legacyDetails: null, amenities: [] }));
     renderAt(["/listings/7"]);

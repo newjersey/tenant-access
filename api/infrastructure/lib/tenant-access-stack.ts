@@ -502,6 +502,32 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(getSessionLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(getSessionLambda);
 
+    // Serves /manager/listings GET and POST: property manager's listings
+    const managerListingsLambda = new NodejsFunction(this, "ManagerListingsFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/manager-listings.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 512,
+      reservedConcurrentExecutions: 10,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+        ALLOWED_ORIGINS: props.allowedOrigins,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager"],
+        externalModules: ["aws-sdk", "pg-native"],
+      },
+    });
+
+    database.connections.allowFrom(managerListingsLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(managerListingsLambda);
+
     // clientSecret comes from the ProfileNJ registration and is filled in by hand
     const authSecret = new secretsmanager.Secret(this, "AuthSecret", {
       description: "ProfileNJ OIDC client secret",
@@ -612,6 +638,18 @@ export class TenantAccessStack extends cdk.Stack {
       .addResource("session")
       .addMethod("GET", new apigateway.LambdaIntegration(getSessionLambda));
 
+    const managerListingsResource = njHRCApi.root.addResource("manager").addResource("listings", {
+      defaultCorsPreflightOptions: {
+        allowOrigins: props.allowedOrigins.split(",").map((origin) => origin.trim()),
+        allowMethods: ["GET", "POST"],
+        allowHeaders: ["Content-Type"],
+        allowCredentials: true,
+      },
+    });
+    const managerListingsIntegration = new apigateway.LambdaIntegration(managerListingsLambda);
+    managerListingsResource.addMethod("GET", managerListingsIntegration);
+    managerListingsResource.addMethod("POST", managerListingsIntegration);
+
     const photosRole = new iam.Role(this, "PhotosIntegrationRole", {
       assumedBy: new iam.ServicePrincipal("apigateway.amazonaws.com"),
       description: "Lets the private API read listing photos out of S3",
@@ -673,29 +711,19 @@ export class TenantAccessStack extends cdk.Stack {
 
     alertsTopic.addSubscription(new subscriptions.EmailSubscription(props.alertEmail));
 
-    const searchErrorRate = new cloudwatch.MathExpression({
-      expression: "IF(requests >= 20, 100 * (clientErrors + serverErrors) / requests, 0)",
-      usingMetrics: {
-        requests: njHRCApi.metricCount({ statistic: "Sum" }),
-        clientErrors: njHRCApi.metricClientError({ statistic: "Sum" }),
-        serverErrors: njHRCApi.metricServerError({ statistic: "Sum" }),
-      },
-      period: cdk.Duration.minutes(5),
-      label: "4xx+5xx rate (quiet periods ignored)",
-    });
+    const apiServerErrorAlarm = njHRCApi
+      .metricServerError({ statistic: "Sum", period: cdk.Duration.minutes(5) })
+      .createAlarm(this, "ApiServerErrorAlarm", {
+        alarmName: "TenantAccess-Api-ServerErrors",
+        alarmDescription: "The private API returned a 5xx, so someone hit an error.",
+        threshold: 1,
+        evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
 
-    const searchErrorRateAlarm = new cloudwatch.Alarm(this, "SearchErrorRateAlarm", {
-      alarmName: "TenantAccess-SearchApi-ErrorRate",
-      alarmDescription: "4xx+5xx rate on the private search API stayed above 25% for a half hour.",
-      metric: searchErrorRate,
-      threshold: 25,
-      evaluationPeriods: 6, // 6 x 5min: a half hour of breach before notifying to avoid noise
-      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-    });
-
-    searchErrorRateAlarm.addAlarmAction(new cwActions.SnsAction(alertsTopic));
-    searchErrorRateAlarm.addOkAction(new cwActions.SnsAction(alertsTopic));
+    apiServerErrorAlarm.addAlarmAction(new cwActions.SnsAction(alertsTopic));
+    apiServerErrorAlarm.addOkAction(new cwActions.SnsAction(alertsTopic));
 
     const amplifyAppId = props.amplifyAppId;
     const amplifyMetric = (metricName: string) =>
@@ -730,20 +758,6 @@ export class TenantAccessStack extends cdk.Stack {
 
     amplifyServerErrorAlarm.addAlarmAction(new cwActions.SnsAction(alertsTopic));
     amplifyServerErrorAlarm.addOkAction(new cwActions.SnsAction(alertsTopic));
-
-    const authErrorAlarm = authLambda
-      .metricErrors({ statistic: "Sum", period: cdk.Duration.minutes(5) })
-      .createAlarm(this, "AuthErrorAlarm", {
-        alarmName: "TenantAccess-Auth-Errors",
-        alarmDescription: "The auth Lambda failed a request, which reaches the browser as a 5xx.",
-        threshold: 1,
-        evaluationPeriods: 1,
-        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-      });
-
-    authErrorAlarm.addAlarmAction(new cwActions.SnsAction(alertsTopic));
-    authErrorAlarm.addOkAction(new cwActions.SnsAction(alertsTopic));
 
     const alertsDestination = new destinations.SnsDestination(alertsTopic);
 

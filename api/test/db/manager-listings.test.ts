@@ -1,0 +1,162 @@
+import type { APIGatewayProxyEvent } from "aws-lambda";
+import type { Client } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { getPool } from "../../src/lambda/db.js";
+import { startSession } from "../../src/lambda/property-manager-sessions.js";
+import { makeListing, seedListing, testClient, truncateAll } from "./support.js";
+
+const ORIGIN = "https://app.example.gov";
+vi.stubEnv("ALLOWED_ORIGINS", ORIGIN);
+const { handler } = await import("../../src/lambda/manager-listings.js");
+const { handler: search } = await import("../../src/lambda/search-listings.js");
+
+let db: Client;
+
+beforeAll(async () => {
+  db = await testClient();
+});
+
+afterAll(async () => {
+  const pool = await getPool();
+  await pool.end();
+  await db.end();
+});
+
+beforeEach(async () => {
+  await truncateAll(db);
+  await db.query("ALTER SEQUENCE owned_listing_uid_seq RESTART");
+});
+
+const NEW_LISTING = {
+  name: "Maple Court",
+  address: "12 Maple Ave",
+  city: "Trenton",
+  zipCode: "08608",
+  rent: 1450,
+  bedrooms: 2,
+  bathrooms: 1.5,
+  description: "Sunny corner unit",
+};
+
+const signIn = (n: number) =>
+  startSession(
+    {
+      residentId: `00000000-0000-4000-8000-00000000000${n}`,
+      email: `manager${n}@example.com`,
+      phoneNumber: "+16095550100",
+    },
+    new Date(Date.now() + 60 * 60 * 1000),
+  );
+
+async function call(method: "GET" | "POST", token?: string, body?: unknown, origin = ORIGIN) {
+  const event = {
+    httpMethod: method,
+    headers: { Cookie: token ? `session=${token}` : undefined, Origin: origin },
+    body: body === undefined ? null : JSON.stringify(body),
+  } as unknown as APIGatewayProxyEvent;
+  const response = await handler(event);
+  return { ...response, json: JSON.parse(response.body) };
+}
+
+async function searchUids(): Promise<number[]> {
+  const event = { headers: {}, queryStringParameters: null } as unknown as APIGatewayProxyEvent;
+  const { listings } = JSON.parse((await search(event)).body);
+  return listings.map((listing: { uid: number }) => listing.uid);
+}
+
+describe("manager-listings against a real database", () => {
+  it("creates a listing the manager then sees, alongside scraped ones in public search", async () => {
+    await seedListing(db, makeListing(1004416));
+    const token = await signIn(1);
+
+    const created = await call("POST", token, NEW_LISTING);
+
+    expect(created.statusCode).toBe(201);
+    expect(created.json.listing).toMatchObject({
+      uid: 100000000,
+      name: "Maple Court",
+      state: "NJ",
+      bathrooms: "1.5",
+      amenities: [],
+      photoKeys: [],
+      isWaitlistOpen: false,
+      fullListingUrl: null,
+    });
+    expect(created.headers).toMatchObject({
+      "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": ORIGIN,
+      "Access-Control-Allow-Credentials": "true",
+    });
+
+    const mine = await call("GET", token);
+    expect(mine.statusCode).toBe(200);
+    expect(mine.json.listings.map((listing: { uid: number }) => listing.uid)).toEqual([100000000]);
+
+    // Newest first, since it's stamped as just updated
+    expect(await searchUids()).toEqual([100000000, 1004416]);
+  });
+
+  it("only shows each manager their own listings, never scraped ones", async () => {
+    await seedListing(db, makeListing(1004416));
+    const first = await signIn(1);
+    const second = await signIn(2);
+    await call("POST", first, NEW_LISTING);
+    await call("POST", second, { ...NEW_LISTING, name: "Oak Terrace" });
+    await call("POST", first, { ...NEW_LISTING, name: "Birch Hall" });
+
+    const mine = await call("GET", first);
+
+    expect(mine.json.listings.map((listing: { name: string }) => listing.name)).toEqual([
+      "Birch Hall",
+      "Maple Court",
+    ]);
+  });
+
+  it("keeps the owner out of the response", async () => {
+    const token = await signIn(1);
+
+    const created = await call("POST", token, NEW_LISTING);
+
+    expect(created.body).not.toContain("00000000-0000-4000-8000-000000000001");
+  });
+
+  it.each([
+    ["no session cookie", undefined],
+    ["an unknown session", "not-a-real-token"],
+  ])("401s with %s", async (_, token) => {
+    expect((await call("GET", token)).statusCode).toBe(401);
+    expect((await call("POST", token, NEW_LISTING)).statusCode).toBe(401);
+  });
+
+  it("refuses a POST from another origin, even with a live session", async () => {
+    const token = await signIn(1);
+
+    const result = await call("POST", token, NEW_LISTING, "https://other.nj.gov");
+
+    expect(result.statusCode).toBe(403);
+    expect((await call("GET", token)).json.listings).toEqual([]);
+  });
+
+  it("400s an invalid listing without creating anything", async () => {
+    const token = await signIn(1);
+
+    const result = await call("POST", token, { ...NEW_LISTING, zipCode: "8608" });
+
+    expect(result.statusCode).toBe(400);
+    expect((await call("GET", token)).json.listings).toEqual([]);
+  });
+
+  it("returns a generic 500 without leaking the database error", async () => {
+    const token = await signIn(1);
+    await db.query("ALTER TABLE listings DROP COLUMN website");
+
+    try {
+      const result = await call("GET", token);
+
+      expect(result.statusCode).toBe(500);
+      expect(result.body).not.toContain("website");
+    } finally {
+      await db.query("ALTER TABLE listings ADD COLUMN website TEXT");
+    }
+  });
+});
