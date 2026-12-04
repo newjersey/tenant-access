@@ -189,6 +189,7 @@ flowchart TD
   F@{ shape: lin-cyl, label: "ListingImagesBucket" }
   G@{ shape: rounded, label: "Auth Lambda" }
   H@{ shape: hexagon, label: "ProfileNJ" }
+  I@{ shape: rounded, label: "Manager Listings Lambda" }
 
   A --> B
   B --> |within rate limit| C
@@ -198,6 +199,8 @@ flowchart TD
   B --> |within rate limit| G
   G --> |interacts with| D
   G --> |interacts with| H
+  B --> |within rate limit| I
+  I --> |interacts with| D
 ```
 
 ### Endpoints

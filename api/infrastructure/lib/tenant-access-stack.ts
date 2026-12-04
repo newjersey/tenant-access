@@ -502,7 +502,7 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(getSessionLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(getSessionLambda);
 
-    // Serves /manager/listings: the signed-in property manager's own listings
+    // Serves /manager/listings GET and POST: property manager's listings
     const managerListingsLambda = new NodejsFunction(this, "ManagerListingsFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,
       entry: "src/lambda/manager-listings.ts",
