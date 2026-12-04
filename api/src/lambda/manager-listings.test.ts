@@ -1,0 +1,124 @@
+import type { APIGatewayProxyEvent } from "aws-lambda";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { findSessionMock, queryMock } = vi.hoisted(() => ({
+  findSessionMock: vi.fn(),
+  queryMock: vi.fn(),
+}));
+
+vi.mock("./property-manager-sessions.js", () => ({ findSession: findSessionMock }));
+vi.mock("./db.js", () => ({ getPool: async () => ({ query: queryMock }) }));
+
+const ORIGIN = "https://app.example.gov";
+const RESIDENT_ID = "resident-1";
+
+const NEW_LISTING = {
+  name: "Maple Court",
+  address: "12 Maple Ave",
+  city: "Trenton",
+  zipCode: "08608",
+  rent: 1450,
+  bedrooms: 2,
+  bathrooms: 1.5,
+  description: null,
+};
+
+let handler: typeof import("./manager-listings.js").handler;
+
+const call = async (
+  method: "GET" | "POST",
+  {
+    cookie = "session=token-1",
+    origin = ORIGIN,
+    body,
+  }: { cookie?: string; origin?: string; body?: unknown } = {},
+) => {
+  const event = {
+    httpMethod: method,
+    headers: { Cookie: cookie, Origin: origin },
+    body: body === undefined ? null : JSON.stringify(body),
+  } as unknown as APIGatewayProxyEvent;
+  const response = await handler(event);
+  return { ...response, json: JSON.parse(response.body) };
+};
+
+const queryValues = () => queryMock.mock.calls[0][1] as unknown[];
+
+describe("manager-listings handler", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.stubEnv("ALLOWED_ORIGINS", ORIGIN);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    findSessionMock.mockResolvedValue({ residentId: RESIDENT_ID, email: "pat@example.com" });
+    queryMock.mockResolvedValue({ rows: [{ uid: 100000000 }] });
+
+    // ALLOWED_ORIGINS is read once at module load, so import after stubbing it
+    vi.resetModules();
+    ({ handler } = await import("./manager-listings.js"));
+  });
+
+  it("lists the signed-in manager's own listings", async () => {
+    const result = await call("GET");
+
+    expect(result.statusCode).toBe(200);
+    expect(result.json).toEqual({ success: true, listings: [{ uid: 100000000 }] });
+    expect(findSessionMock).toHaveBeenCalledWith("token-1");
+    expect(queryValues()).toEqual([RESIDENT_ID]);
+    expect(result.headers).toMatchObject({
+      "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": ORIGIN,
+      "Access-Control-Allow-Credentials": "true",
+    });
+  });
+
+  it("creates a listing owned by the session", async () => {
+    const result = await call("POST", { body: { ...NEW_LISTING, ownerResidentId: "someone-else" } });
+
+    expect(result.statusCode).toBe(201);
+    expect(result.json).toEqual({ success: true, listing: { uid: 100000000 } });
+    expect(queryValues()[0]).toBe(RESIDENT_ID);
+    expect(queryValues()).not.toContain("someone-else");
+  });
+
+  it.each([
+    ["no session cookie", ""],
+    ["an unknown or expired session", "session=token-1"],
+  ])("401s with %s, without touching listings", async (_, cookie) => {
+    findSessionMock.mockResolvedValue(undefined);
+
+    for (const method of ["GET", "POST"] as const) {
+      const result = await call(method, { cookie, body: NEW_LISTING });
+      expect(result.statusCode).toBe(401);
+    }
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["another origin", "https://other.nj.gov"],
+    ["no origin", ""],
+  ])("403s a POST from %s before looking at the session", async (_, origin) => {
+    const result = await call("POST", { origin, body: NEW_LISTING });
+
+    expect(result.statusCode).toBe(403);
+    expect(findSessionMock).not.toHaveBeenCalled();
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("400s an invalid listing without inserting anything", async () => {
+    const result = await call("POST", { body: { ...NEW_LISTING, zipCode: "8608" } });
+
+    expect(result.statusCode).toBe(400);
+    expect(result.json).toEqual({ success: false, error: "Invalid listing" });
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("returns a generic 500 without leaking the error", async () => {
+    queryMock.mockRejectedValue(new Error('relation "listings" does not exist'));
+
+    const result = await call("GET");
+
+    expect(result.statusCode).toBe(500);
+    expect(result.body).not.toContain("relation");
+    expect(console.error).toHaveBeenCalled();
+  });
+});
