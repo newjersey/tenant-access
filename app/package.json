@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@newjersey/feedback-widget": "^0.8.3",
-    "@newjersey/njwds": "^2.11.0",
+    "@newjersey/njwds": "^2.12.1",
     "@splidejs/react-splide": "^0.7.12",
     "@trussworks/react-uswds": "^13.0.0",
     "react": "^19.3.0",
