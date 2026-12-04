@@ -39,7 +39,7 @@ function CreateListingPage() {
   return (
     <div className="grid-container padding-bottom-5">
       <h1>{content.create.heading}</h1>
-      <p>{content.create.step}</p>
+      <p>{content.create.placeholder}</p>
       <form onSubmit={submit}>
         {status === "error" && <Alert type="error">{content.create.error}</Alert>}
         <button
