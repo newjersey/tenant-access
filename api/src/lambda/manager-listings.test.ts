@@ -72,7 +72,9 @@ describe("manager-listings handler", () => {
   });
 
   it("creates a listing owned by the session", async () => {
-    const result = await call("POST", { body: { ...NEW_LISTING, ownerResidentId: "someone-else" } });
+    const result = await call("POST", {
+      body: { ...NEW_LISTING, ownerResidentId: "someone-else" },
+    });
 
     expect(result.statusCode).toBe(201);
     expect(result.json).toEqual({ success: true, listing: { uid: 100000000 } });
