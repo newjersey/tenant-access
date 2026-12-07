@@ -59,3 +59,17 @@ export function parseNewListing(body: string | null): NewListing | undefined {
     ? undefined
     : (listing as NewListing);
 }
+
+// true to publish, false to unpublish, undefined for anything else
+export function parsePublished(body: string | null): boolean | undefined {
+  let input: unknown;
+  try {
+    input = JSON.parse(body ?? "");
+  } catch {
+    return undefined;
+  }
+  const status = (input as { status?: unknown } | null)?.status;
+  if (status === "published") return true;
+  if (status === "draft") return false;
+  return undefined;
+}

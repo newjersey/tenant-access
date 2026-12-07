@@ -7,11 +7,20 @@
     "createNew": "Create New",
     "loading": "Loading your listings…",
     "empty": "You haven't created any listings yet.",
-    "error": "We couldn't load your listings. Please try again later."
+    "error": "We couldn't load your listings. Please try again later.",
+    "status": {
+      "draft": "Unpublished draft",
+      "published": "Published"
+    },
+    "publish": "Publish",
+    "unpublish": "Unpublish",
+    "delete": "Delete",
+    "confirmDelete": "Delete this listing? This can't be undone.",
+    "actionError": "We couldn't update that listing. Please try again."
   },
   "create": {
     "heading": "Create a listing",
-    "placeholder": "Submitting creates a sample 2-bedroom, 1-bath listing at 1 Sample St, Trenton, NJ 08608, renting for $1,500 a month.",
+    "placeholder": "Submitting creates an unpublished draft: a sample 2-bedroom, 1-bath listing at 1 Sample St, Trenton, NJ 08608, renting for $1,500 a month. Publish it from your listings.",
     "submit": "Submit",
     "error": "We couldn't create your listing. Please try again later."
   }

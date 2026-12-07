@@ -9,6 +9,7 @@ const ORIGIN = "https://app.example.gov";
 vi.stubEnv("ALLOWED_ORIGINS", ORIGIN);
 const { handler } = await import("../../src/lambda/manager-listings.js");
 const { handler: search } = await import("../../src/lambda/search-listings.js");
+const { handler: getListing } = await import("../../src/lambda/get-listing.js");
 
 let db: Client;
 
@@ -64,8 +65,24 @@ async function searchUids(): Promise<number[]> {
   return listings.map((listing: { uid: number }) => listing.uid);
 }
 
+async function callListing(method: "PATCH" | "DELETE", uid: number, token: string, body?: unknown) {
+  const event = {
+    httpMethod: method,
+    headers: { Cookie: `session=${token}`, Origin: ORIGIN },
+    pathParameters: { uid: String(uid) },
+    body: body === undefined ? null : JSON.stringify(body),
+  } as unknown as APIGatewayProxyEvent;
+  const response = await handler(event);
+  return { ...response, json: JSON.parse(response.body) };
+}
+
+async function publicStatusCode(uid: number): Promise<number> {
+  const event = { headers: {}, pathParameters: { uid: String(uid) } } as unknown as APIGatewayProxyEvent;
+  return (await getListing(event)).statusCode;
+}
+
 describe("manager-listings against a real database", () => {
-  it("creates a listing the manager then sees, alongside scraped ones in public search", async () => {
+   it("creates an unpublished draft the manager sees but the public doesn't", async () => {
     await seedListing(db, makeListing(1004416));
     const token = await signIn(1);
 
@@ -81,6 +98,7 @@ describe("manager-listings against a real database", () => {
       photoKeys: [],
       isWaitlistOpen: false,
       fullListingUrl: null,
+      status: "draft",
     });
     expect(created.headers).toMatchObject({
       "Cache-Control": "no-store",
@@ -89,11 +107,55 @@ describe("manager-listings against a real database", () => {
     });
 
     const mine = await call("GET", token);
-    expect(mine.statusCode).toBe(200);
-    expect(mine.json.listings.map((listing: { uid: number }) => listing.uid)).toEqual([100000000]);
+    expect(mine.json.listings.map((l: { uid: number; status: string }) => [l.uid, l.status])).toEqual(
+      [[100000000, "draft"]],
+    );
+    expect(await searchUids()).toEqual([1004416]);
+    expect(await publicStatusCode(100000000)).toBe(404);
+  });
 
-    // Newest first, since it's stamped as just updated
+  it("publishes a draft into public search, and unpublishes it back out", async () => {
+    await seedListing(db, makeListing(1004416));
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+
+    const published = await callListing("PATCH", 100000000, token, { status: "published" });
+
+    expect(published.statusCode).toBe(200);
+    expect(published.json.listing).toMatchObject({ uid: 100000000, status: "published" });
+    // Newest first, since publishing stamps it as just updated
     expect(await searchUids()).toEqual([100000000, 1004416]);
+    expect(await publicStatusCode(100000000)).toBe(200);
+
+    const unpublished = await callListing("PATCH", 100000000, token, { status: "draft" });
+
+    expect(unpublished.json.listing.status).toBe("draft");
+    expect(await searchUids()).toEqual([1004416]);
+    expect(await publicStatusCode(100000000)).toBe(404);
+  });
+
+  it("deletes a listing for good", async () => {
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+
+    expect((await callListing("DELETE", 100000000, token)).statusCode).toBe(200);
+    expect((await call("GET", token)).json.listings).toEqual([]);
+    expect((await callListing("DELETE", 100000000, token)).statusCode).toBe(404);
+  });
+
+  it("won't let a manager publish or delete another's listing, or a scraped one", async () => {
+    await seedListing(db, makeListing(1004416));
+    const owner = await signIn(1);
+    const other = await signIn(2);
+    await call("POST", owner, NEW_LISTING);
+
+    for (const uid of [100000000, 1004416]) {
+      expect((await callListing("PATCH", uid, other, { status: "published" })).statusCode).toBe(404);
+      expect((await callListing("DELETE", uid, other)).statusCode).toBe(404);
+    }
+
+    expect((await call("GET", owner)).json.listings[0].status).toBe("draft");
+    expect(await searchUids()).toEqual([1004416]);
   });
 
   it("only shows each manager their own listings, never scraped ones", async () => {

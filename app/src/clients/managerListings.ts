@@ -12,26 +12,35 @@ export interface NewListing {
   description: string | null;
 }
 
+export type ListingStatus = "draft" | "published";
+
+export interface ManagedListing extends Listing {
+  status: ListingStatus;
+}
+
 // Served from the same host as /auth/*, since that's where the session cookie lives
 const MANAGER_LISTINGS_URL = () => authUrl("/manager/listings");
+const managerListingUrl = (uid: number) => authUrl(`/manager/listings/${uid}`);
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
 
 // Resolves null when signed out, so the caller can send the browser to sign in
-export async function getMyListings(signal?: AbortSignal): Promise<Listing[] | null> {
+export async function getMyListings(signal?: AbortSignal): Promise<ManagedListing[] | null> {
   const response = await fetch(MANAGER_LISTINGS_URL(), { credentials: "include", signal });
   if (response.status === 401) return null;
   if (!response.ok) {
     throw new Error(`Listings request failed with status ${response.status}`);
   }
 
-  const body: { listings: Listing[] } = await response.json();
+  const body: { listings: ManagedListing[] } = await response.json();
   return body.listings;
 }
 
-export async function createListing(listing: NewListing): Promise<Listing | null> {
+export async function createListing(listing: NewListing): Promise<ManagedListing | null> {
   const response = await fetch(MANAGER_LISTINGS_URL(), {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers: JSON_HEADERS,
     body: JSON.stringify(listing),
   });
   if (response.status === 401) return null;
@@ -39,6 +48,35 @@ export async function createListing(listing: NewListing): Promise<Listing | null
     throw new Error(`Create listing failed with status ${response.status}`);
   }
 
-  const body: { listing: Listing } = await response.json();
+  const body: { listing: ManagedListing } = await response.json();
   return body.listing;
+}
+
+export async function setListingStatus(
+  uid: number,
+  status: ListingStatus,
+): Promise<ManagedListing | null> {
+  const response = await fetch(managerListingUrl(uid), {
+    method: "PATCH",
+    credentials: "include",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ status }),
+  });
+  if (response.status === 401) return null;
+  if (!response.ok) {
+    throw new Error(`Update listing failed with status ${response.status}`);
+  }
+
+  const body: { listing: ManagedListing } = await response.json();
+  return body.listing;
+}
+
+// Resolves false when signed out
+export async function deleteListing(uid: number): Promise<boolean> {
+  const response = await fetch(managerListingUrl(uid), { method: "DELETE", credentials: "include" });
+  if (response.status === 401) return false;
+  if (!response.ok) {
+    throw new Error(`Delete listing failed with status ${response.status}`);
+  }
+  return true;
 }

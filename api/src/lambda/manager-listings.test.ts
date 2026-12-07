@@ -26,16 +26,18 @@ const NEW_LISTING = {
 let handler: typeof import("./manager-listings.js").handler;
 
 const call = async (
-  method: "GET" | "POST",
+  method: string,
   {
     cookie = "session=token-1",
     origin = ORIGIN,
     body,
-  }: { cookie?: string; origin?: string; body?: unknown } = {},
+    uid,
+  }: { cookie?: string; origin?: string; body?: unknown; uid?: string } = {},
 ) => {
   const event = {
     httpMethod: method,
     headers: { Cookie: cookie, Origin: origin },
+    pathParameters: uid === undefined ? null : { uid },
     body: body === undefined ? null : JSON.stringify(body),
   } as unknown as APIGatewayProxyEvent;
   const response = await handler(event);
@@ -122,5 +124,47 @@ describe("manager-listings handler", () => {
     expect(result.statusCode).toBe(500);
     expect(result.body).not.toContain("relation");
     expect(console.error).toHaveBeenCalled();
+  });
+
+   it.each([
+    ["an unknown status", { status: "archived" }],
+    ["no status", {}],
+    ["no body", undefined],
+  ])("400s a PATCH with %s without touching listings", async (_, body) => {
+    const result = await call("PATCH", { uid: "100000000", body });
+
+    expect(result.statusCode).toBe(400);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["PATCH", "DELETE"])("404s a %s for a malformed uid without a query", async (method) => {
+    const result = await call(method, { uid: "12abc", body: { status: "draft" } });
+
+    expect(result.statusCode).toBe(404);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("404s a PATCH or DELETE that matches none of the manager's listings", async () => {
+    queryMock.mockResolvedValue({ rows: [], rowCount: 0 });
+
+    expect((await call("PATCH", { uid: "100000000", body: { status: "draft" } })).statusCode).toBe(
+      404,
+    );
+    expect((await call("DELETE", { uid: "100000000" })).statusCode).toBe(404);
+  });
+
+  it.each(["PATCH", "DELETE"])("403s a %s from another origin", async (method) => {
+    const result = await call(method, { uid: "100000000", origin: "https://other.nj.gov" });
+
+    expect(result.statusCode).toBe(403);
+    expect(findSessionMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["PUT", undefined],
+    ["POST", "100000000"],
+  ])("405s a %s it doesn't serve", async (method, uid) => {
+    expect((await call(method, { uid, body: NEW_LISTING })).statusCode).toBe(405);
+    expect(queryMock).not.toHaveBeenCalled();
   });
 });

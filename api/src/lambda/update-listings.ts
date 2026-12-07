@@ -216,7 +216,8 @@ export const handler = async (event: S3Event) => {
       [uids],
     );
     const shown = await client.query(
-      "UPDATE listings SET shown_to_public = true WHERE uid = ANY($1::int[]) AND NOT shown_to_public",
+      `UPDATE listings SET shown_to_public = true
+        WHERE uid = ANY($1::int[]) AND NOT shown_to_public AND owner_resident_id IS NULL`,
       [uids],
     );
 
