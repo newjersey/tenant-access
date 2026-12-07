@@ -43,6 +43,17 @@ function ListingActions({
         </span>
       </p>
       <ul className="usa-button-group">
+        {!isDraft && (
+          <li className="usa-button-group__item">
+            <Link
+              className="usa-button usa-button--outline"
+              to={`/listings/${listing.uid}`}
+              aria-label={`${content.dashboard.view} ${address}`}
+            >
+              {content.dashboard.view}
+            </Link>
+          </li>
+        )}
         <li className="usa-button-group__item">
           <button
             className={isDraft ? "usa-button" : "usa-button usa-button--outline"}
@@ -94,7 +105,7 @@ function DashboardBody({
                 <ListingCard
                   key={listing.uid}
                   listing={listing}
-                  linked={listing.status !== "draft"}
+                  linked={false}
                   footer={
                     <ListingActions
                       listing={listing}

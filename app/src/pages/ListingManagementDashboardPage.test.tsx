@@ -37,10 +37,11 @@ describe("ListingManagementDashboardPage", () => {
     });
     renderAt();
 
-    expect(await screen.findByRole("link", { name: /\$1,450/ })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: /^View / })).toHaveAttribute(
       "href",
       "/listings/100000000",
     );
+    expect(screen.queryByRole("link", { name: /\$1,450/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: content.dashboard.createNew })).toHaveAttribute(
       "href",
       "/listing-management-dashboard/new",
@@ -82,7 +83,7 @@ describe("ListingManagementDashboardPage", () => {
 
   const listingsResponse = { ok: true, status: 200, json: async () => ({ listings: [draft] }) };
 
-  it("shows a draft unlinked, and publishes it in place", async () => {
+  it("shows a draft without a View link, and can publish it", async () => {
     mockSequence(listingsResponse, {
       ok: true,
       status: 200,
@@ -91,11 +92,14 @@ describe("ListingManagementDashboardPage", () => {
     renderAt();
 
     expect(await screen.findByText(content.dashboard.status.draft)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /\$1,450/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^View / })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /^Publish / }));
 
-    expect(await screen.findByRole("link", { name: /\$1,450/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /^View / })).toHaveAttribute(
+      "href",
+      "/listings/100000000",
+    );
     expect(screen.getByText(content.dashboard.status.published)).toBeInTheDocument();
     expect(fetch).toHaveBeenLastCalledWith("/manager/listings/100000000", {
       method: "PATCH",

@@ -9,7 +9,7 @@ import { listingImageUrl } from "@/utils/listingPhotos";
 
 interface ListingCardProps {
   listing: Listing;
-  // Off for listings the public can't see yet, whose detail page would 404
+  // Off where the card has its own buttons, since the stretched link would cover them
   linked?: boolean;
   footer?: ReactNode;
 }

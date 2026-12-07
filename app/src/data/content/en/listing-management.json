@@ -14,6 +14,7 @@
     },
     "publish": "Publish",
     "unpublish": "Unpublish",
+    "view": "View",
     "delete": "Delete",
     "confirmDelete": "Delete this listing? This can't be undone.",
     "actionError": "We couldn't update that listing. Please try again."
