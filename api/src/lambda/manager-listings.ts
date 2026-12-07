@@ -10,7 +10,6 @@ type ManagedListingRow = ListingRow & { status: "draft" | "published" };
 
 const UID_PATTERN = /^\d{1,9}$/;
 
-// The scrape never touches owned listings' shown_to_public, so for them false means draft
 const MANAGED_COLUMNS = `${LISTING_SELECT_COLUMNS},
   CASE WHEN shown_to_public THEN 'published' ELSE 'draft' END AS status`;
 
@@ -91,7 +90,6 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
     if (!UID_PATTERN.test(uidParam)) return reply(404, NOT_FOUND);
     const uid = Number(uidParam);
 
-    // Someone else's listing 404s just like a missing one, so uids can't be probed
     if (event.httpMethod === "DELETE") {
       const { rowCount } = await pool.query(DELETE_SQL, [uid, session.residentId]);
       return rowCount ? reply(200, { success: true }) : reply(404, NOT_FOUND);

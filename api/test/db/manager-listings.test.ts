@@ -109,9 +109,9 @@ describe("manager-listings against a real database", () => {
       "Access-Control-Allow-Credentials": "true",
     });
 
-    const mine = await call("GET", token);
+    const myListings = (await call("GET", token)).json.listings;
     expect(
-      mine.json.listings.map((l: { uid: number; status: string }) => [l.uid, l.status]),
+      myListings.map((l: { uid: number; status: string }) => [l.uid, l.status]),
     ).toEqual([[100000000, "draft"]]);
     expect(await searchUids()).toEqual([1004416]);
     expect(await publicStatusCode(100000000)).toBe(404);
@@ -171,9 +171,9 @@ describe("manager-listings against a real database", () => {
     await call("POST", second, { ...NEW_LISTING, name: "Oak Terrace" });
     await call("POST", first, { ...NEW_LISTING, name: "Birch Hall" });
 
-    const mine = await call("GET", first);
+    const myListings = (await call("GET", first)).json.listings;
 
-    expect(mine.json.listings.map((listing: { name: string }) => listing.name)).toEqual([
+    expect(myListings.map((listing: { name: string }) => listing.name)).toEqual([
       "Birch Hall",
       "Maple Court",
     ]);

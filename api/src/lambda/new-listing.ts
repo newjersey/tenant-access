@@ -60,7 +60,6 @@ export function parseNewListing(body: string | null): NewListing | undefined {
     : (listing as NewListing);
 }
 
-// true to publish, false to unpublish, undefined for anything else
 export function parsePublished(body: string | null): boolean | undefined {
   let input: unknown;
   try {
