@@ -73,7 +73,10 @@ export async function setListingStatus(
 
 // Resolves false when signed out
 export async function deleteListing(uid: number): Promise<boolean> {
-  const response = await fetch(managerListingUrl(uid), { method: "DELETE", credentials: "include" });
+  const response = await fetch(managerListingUrl(uid), {
+    method: "DELETE",
+    credentials: "include",
+  });
   if (response.status === 401) return false;
   if (!response.ok) {
     throw new Error(`Delete listing failed with status ${response.status}`);

@@ -126,7 +126,7 @@ describe("manager-listings handler", () => {
     expect(console.error).toHaveBeenCalled();
   });
 
-   it.each([
+  it.each([
     ["an unknown status", { status: "archived" }],
     ["no status", {}],
     ["no body", undefined],

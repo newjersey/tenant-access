@@ -77,12 +77,15 @@ async function callListing(method: "PATCH" | "DELETE", uid: number, token: strin
 }
 
 async function publicStatusCode(uid: number): Promise<number> {
-  const event = { headers: {}, pathParameters: { uid: String(uid) } } as unknown as APIGatewayProxyEvent;
+  const event = {
+    headers: {},
+    pathParameters: { uid: String(uid) },
+  } as unknown as APIGatewayProxyEvent;
   return (await getListing(event)).statusCode;
 }
 
 describe("manager-listings against a real database", () => {
-   it("creates an unpublished draft the manager sees but the public doesn't", async () => {
+  it("creates an unpublished draft the manager sees but the public doesn't", async () => {
     await seedListing(db, makeListing(1004416));
     const token = await signIn(1);
 
@@ -107,9 +110,9 @@ describe("manager-listings against a real database", () => {
     });
 
     const mine = await call("GET", token);
-    expect(mine.json.listings.map((l: { uid: number; status: string }) => [l.uid, l.status])).toEqual(
-      [[100000000, "draft"]],
-    );
+    expect(
+      mine.json.listings.map((l: { uid: number; status: string }) => [l.uid, l.status]),
+    ).toEqual([[100000000, "draft"]]);
     expect(await searchUids()).toEqual([1004416]);
     expect(await publicStatusCode(100000000)).toBe(404);
   });
@@ -150,7 +153,9 @@ describe("manager-listings against a real database", () => {
     await call("POST", owner, NEW_LISTING);
 
     for (const uid of [100000000, 1004416]) {
-      expect((await callListing("PATCH", uid, other, { status: "published" })).statusCode).toBe(404);
+      expect((await callListing("PATCH", uid, other, { status: "published" })).statusCode).toBe(
+        404,
+      );
       expect((await callListing("DELETE", uid, other)).statusCode).toBe(404);
     }
 

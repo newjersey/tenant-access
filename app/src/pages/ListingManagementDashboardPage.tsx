@@ -147,7 +147,9 @@ function ListingManagementDashboardPage() {
 
   const updateListings = (update: (listings: ManagedListing[]) => ManagedListing[]) =>
     setState((current) =>
-      current.status === "ready" ? { status: "ready", listings: update(current.listings) } : current,
+      current.status === "ready"
+        ? { status: "ready", listings: update(current.listings) }
+        : current,
     );
 
   // Each action resolves false when the session has ended

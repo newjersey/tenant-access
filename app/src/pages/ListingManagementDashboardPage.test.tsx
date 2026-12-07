@@ -111,7 +111,11 @@ describe("ListingManagementDashboardPage", () => {
 
   it("deletes a listing once the manager confirms", async () => {
     vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
-    mockSequence(listingsResponse, { ok: true, status: 200, json: async () => ({ success: true }) });
+    mockSequence(listingsResponse, {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true }),
+    });
     renderAt();
 
     await userEvent.click(await screen.findByRole("button", { name: /^Delete / }));
