@@ -317,4 +317,26 @@ describe("manager-listings against a real database", () => {
       await db.query("ALTER TABLE listings ADD COLUMN website TEXT");
     }
   });
+
+  it("rolls back a failed edit and keeps serving requests", async () => {
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+    await db.query("ALTER TABLE listings DROP COLUMN website");
+
+    try {
+      const result = await callListing("PUT", 100000000, token, {
+        ...NEW_LISTING,
+        name: "Maple Court East",
+      });
+
+      expect(result.statusCode).toBe(500);
+      expect(result.body).not.toContain("website");
+    } finally {
+      // Would block if the edit's transaction were left open, still holding its lock on listings
+      await db.query("ALTER TABLE listings ADD COLUMN website TEXT");
+    }
+
+    const [listing] = (await call("GET", token)).json.listings;
+    expect(listing.name).toBe("Maple Court");
+  });
 });

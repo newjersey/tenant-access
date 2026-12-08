@@ -137,16 +137,15 @@ describe("manager-listings handler", () => {
     expect(queryMock).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "PUT",
-    "PATCH",
-    "DELETE",
-  ])("404s a %s for a malformed uid without a query", async (method) => {
-    const result = await call(method, { uid: "12abc", body: { status: "draft" } });
+  it.each(["PUT", "PATCH", "DELETE"])(
+    "404s a %s for a malformed uid without a query",
+    async (method) => {
+      const result = await call(method, { uid: "12abc", body: { status: "draft" } });
 
-    expect(result.statusCode).toBe(404);
-    expect(queryMock).not.toHaveBeenCalled();
-  });
+      expect(result.statusCode).toBe(404);
+      expect(queryMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("404s a PATCH or DELETE that matches none of the manager's listings", async () => {
     queryMock.mockResolvedValue({ rows: [], rowCount: 0 });
