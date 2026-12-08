@@ -10,7 +10,6 @@ type ManagedListingRow = ListingRow & { status: "draft" | "published"; missingFi
 
 const UID_PATTERN = /^\d{1,9}$/;
 
-// TODO: expand to all required fields
 const MISSING_FIELDS = `ARRAY_REMOVE(ARRAY[
     CASE WHEN rent IS NULL THEN 'rent' END,
     CASE WHEN bedrooms IS NULL THEN 'bedrooms' END,
@@ -46,6 +45,16 @@ const SET_STATUS_SQL = `
   SET shown_to_public = $3, last_updated = NOW()
   WHERE uid = $1 AND owner_resident_id = $2
     AND (NOT $3 OR cardinality(${MISSING_FIELDS}) = 0)
+  RETURNING
+    ${MANAGED_COLUMNS}
+`;
+
+const UPDATE_SQL = `
+  UPDATE listings
+  SET name = $3, address = $4, city = $5, zip_code = $6,
+      rent = $7, bedrooms = $8, bathrooms = $9, description = $10,
+      last_updated = NOW()
+  WHERE uid = $1 AND owner_resident_id = $2
   RETURNING
     ${MANAGED_COLUMNS}
 `;
@@ -109,6 +118,45 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       const { rowCount } = await pool.query(DELETE_SQL, [uid, session.residentId]);
       return rowCount ? reply(200, { success: true }) : reply(404, NOT_FOUND);
     }
+
+    if (event.httpMethod === "PUT") {
+      const listing = validateDraftListing(event.body);
+      if (!listing) return reply(400, { success: false, error: "Invalid listing" });
+
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const { rows } = await client.query<ManagedListingRow>(UPDATE_SQL, [
+          uid,
+          session.residentId,
+          listing.name,
+          listing.address,
+          listing.city,
+          listing.zipCode,
+          listing.rent,
+          listing.bedrooms,
+          listing.bathrooms,
+          listing.description,
+        ]);
+        const updated = rows[0];
+        if (updated?.status === "published" && updated.missingFields.length > 0) {
+          await client.query("ROLLBACK");
+          return reply(409, {
+            success: false,
+            error: "Published listing must stay complete",
+            missingFields: updated.missingFields,
+          });
+        }
+        await client.query("COMMIT");
+        return updated ? reply(200, { success: true, listing: updated }) : reply(404, NOT_FOUND);
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+
     if (event.httpMethod !== "PATCH") return reply(405, NOT_ALLOWED);
 
     const published = readRequestedStatus(event.body);

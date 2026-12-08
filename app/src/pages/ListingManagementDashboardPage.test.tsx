@@ -41,6 +41,10 @@ describe("ListingManagementDashboardPage", () => {
       "href",
       "/listings/100000000",
     );
+    expect(screen.getByRole("link", { name: /^Edit / })).toHaveAttribute(
+      "href",
+      "/listing-management-dashboard/100000000/edit",
+    );
     expect(screen.queryByRole("link", { name: /\$1,450/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: content.dashboard.createNew })).toHaveAttribute(
       "href",

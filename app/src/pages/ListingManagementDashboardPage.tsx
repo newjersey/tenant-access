@@ -66,6 +66,15 @@ function ListingActions({
             </Link>
           </li>
         )}
+        <li className="usa-button-group__item">
+          <Link
+            className="usa-button usa-button--outline"
+            to={`/listing-management-dashboard/${listing.uid}/edit`}
+            aria-label={`${content.dashboard.edit} ${address}`}
+          >
+            {content.dashboard.edit}
+          </Link>
+        </li>
         {!unfinished && (
           <li className="usa-button-group__item">
             <button

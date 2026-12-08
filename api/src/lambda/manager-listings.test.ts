@@ -137,7 +137,7 @@ describe("manager-listings handler", () => {
     expect(queryMock).not.toHaveBeenCalled();
   });
 
-  it.each(["PATCH", "DELETE"])("404s a %s for a malformed uid without a query", async (method) => {
+  it.each(["PUT", "PATCH", "DELETE"])("404s a %s for a malformed uid without a query", async (method) => {
     const result = await call(method, { uid: "12abc", body: { status: "draft" } });
 
     expect(result.statusCode).toBe(404);
@@ -153,7 +153,7 @@ describe("manager-listings handler", () => {
     expect((await call("DELETE", { uid: "100000000" })).statusCode).toBe(404);
   });
 
-  it.each(["PATCH", "DELETE"])("403s a %s from another origin", async (method) => {
+  it.each(["PUT", "PATCH", "DELETE"])("403s a %s from another origin", async (method) => {
     const result = await call(method, { uid: "100000000", origin: "https://other.nj.gov" });
 
     expect(result.statusCode).toBe(403);
@@ -165,6 +165,16 @@ describe("manager-listings handler", () => {
     ["POST", "100000000"],
   ])("405s a %s it doesn't serve", async (method, uid) => {
     expect((await call(method, { uid, body: NEW_LISTING })).statusCode).toBe(405);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("400s an invalid edit without touching listings", async () => {
+    const result = await call("PUT", {
+      uid: "100000000",
+      body: { ...NEW_LISTING, zipCode: "8608" },
+    });
+
+    expect(result.statusCode).toBe(400);
     expect(queryMock).not.toHaveBeenCalled();
   });
 });

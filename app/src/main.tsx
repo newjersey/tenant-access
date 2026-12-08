@@ -45,6 +45,10 @@ const router = createBrowserRouter([
         element: <CreateListingPage />,
       },
       {
+        path: "listing-management-dashboard/:uid/edit",
+        element: <CreateListingPage />,
+      },
+      {
         path: "*",
         element: <NotFoundPage />,
       },

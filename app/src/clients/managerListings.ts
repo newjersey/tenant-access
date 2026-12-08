@@ -72,6 +72,38 @@ export async function setListingStatus(
   return body.listing;
 }
 
+export class IncompleteListingError extends Error {
+  missingFields: string[];
+
+  constructor(missingFields: string[]) {
+    super("Published listing must stay complete");
+    this.missingFields = missingFields;
+  }
+}
+
+export async function updateListing(
+  uid: number,
+  listing: NewListing,
+): Promise<ManagedListing | null> {
+  const response = await fetch(managerListingUrl(uid), {
+    method: "PUT",
+    credentials: "include",
+    headers: JSON_HEADERS,
+    body: JSON.stringify(listing),
+  });
+  if (response.status === 401) return null;
+  if (response.status === 409) {
+    const body: { missingFields: string[] } = await response.json();
+    throw new IncompleteListingError(body.missingFields);
+  }
+  if (!response.ok) {
+    throw new Error(`Update listing failed with status ${response.status}`);
+  }
+
+  const body: { listing: ManagedListing } = await response.json();
+  return body.listing;
+}
+
 // Resolves false when signed out
 export async function deleteListing(uid: number): Promise<boolean> {
   const response = await fetch(managerListingUrl(uid), {

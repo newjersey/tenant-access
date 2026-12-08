@@ -65,7 +65,7 @@ async function searchUids(): Promise<number[]> {
   return listings.map((listing: { uid: number }) => listing.uid);
 }
 
-async function callListing(method: "PATCH" | "DELETE", uid: number, token: string, body?: unknown) {
+async function callListing(method: "PUT" | "PATCH" | "DELETE", uid: number, token: string, body?: unknown) {
   const event = {
     httpMethod: method,
     headers: { Cookie: `session=${token}`, Origin: ORIGIN },
@@ -168,6 +168,60 @@ describe("manager-listings against a real database", () => {
     expect(await searchUids()).toEqual([]);
   });
 
+  it("edits a draft back and forth between unfinished and finished", async () => {
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+
+    const unfinished = await callListing("PUT", 100000000, token, {
+      ...NEW_LISTING,
+      rent: null,
+      bedrooms: null,
+    });
+
+    expect(unfinished.statusCode).toBe(200);
+    expect(unfinished.json.listing).toMatchObject({
+      rent: null,
+      status: "draft",
+      missingFields: ["rent", "bedrooms"],
+    });
+
+    const finished = await callListing("PUT", 100000000, token, {
+      ...NEW_LISTING,
+      name: "Maple Court East",
+    });
+
+    expect(finished.json.listing).toMatchObject({
+      name: "Maple Court East",
+      rent: 1450,
+      missingFields: [],
+    });
+  });
+
+  it("edits a published listing in place, but won't leave it unfinished", async () => {
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+    await callListing("PATCH", 100000000, token, { status: "published" });
+
+    const renamed = await callListing("PUT", 100000000, token, {
+      ...NEW_LISTING,
+      name: "Maple Court East",
+    });
+
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json.listing).toMatchObject({ name: "Maple Court East", status: "published" });
+
+    const refused = await callListing("PUT", 100000000, token, { ...NEW_LISTING, rent: null });
+
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json).toEqual({
+      success: false,
+      error: "Published listing must stay complete",
+      missingFields: ["rent"],
+    });
+    const [listing] = (await call("GET", token)).json.listings;
+    expect(listing).toMatchObject({ name: "Maple Court East", rent: 1450, status: "published" });
+  });
+
   it("deletes a listing for good", async () => {
     const token = await signIn(1);
     await call("POST", token, NEW_LISTING);
@@ -188,6 +242,7 @@ describe("manager-listings against a real database", () => {
         404,
       );
       expect((await callListing("DELETE", uid, other)).statusCode).toBe(404);
+      expect((await callListing("PUT", uid, other, NEW_LISTING)).statusCode).toBe(404);
     }
 
     expect((await call("GET", owner)).json.listings[0].status).toBe("draft");
