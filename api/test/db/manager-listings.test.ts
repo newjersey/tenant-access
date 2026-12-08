@@ -102,6 +102,7 @@ describe("manager-listings against a real database", () => {
       isWaitlistOpen: false,
       fullListingUrl: null,
       status: "draft",
+      missingFields: [],
     });
     expect(created.headers).toMatchObject({
       "Cache-Control": "no-store",
@@ -110,9 +111,9 @@ describe("manager-listings against a real database", () => {
     });
 
     const myListings = (await call("GET", token)).json.listings;
-    expect(
-      myListings.map((l: { uid: number; status: string }) => [l.uid, l.status]),
-    ).toEqual([[100000000, "draft"]]);
+    expect(myListings.map((l: { uid: number; status: string }) => [l.uid, l.status])).toEqual([
+      [100000000, "draft"],
+    ]);
     expect(await searchUids()).toEqual([1004416]);
     expect(await publicStatusCode(100000000)).toBe(404);
   });
@@ -135,6 +136,36 @@ describe("manager-listings against a real database", () => {
     expect(unpublished.json.listing.status).toBe("draft");
     expect(await searchUids()).toEqual([1004416]);
     expect(await publicStatusCode(100000000)).toBe(404);
+  });
+
+  it("refuses to publish an unfinished draft, saying what it still needs", async () => {
+    const token = await signIn(1);
+    const created = await call("POST", token, {
+      name: "Maple Court",
+      address: "12 Maple Ave",
+      city: "Trenton",
+      zipCode: "08608",
+    });
+
+    expect(created.statusCode).toBe(201);
+    expect(created.json.listing).toMatchObject({
+      rent: null,
+      bedrooms: null,
+      bathrooms: null,
+      status: "draft",
+      missingFields: ["rent", "bedrooms", "bathrooms"],
+    });
+
+    const refused = await callListing("PATCH", 100000000, token, { status: "published" });
+
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json).toEqual({
+      success: false,
+      error: "Listing is incomplete",
+      missingFields: ["rent", "bedrooms", "bathrooms"],
+    });
+    expect((await call("GET", token)).json.listings[0].status).toBe("draft");
+    expect(await searchUids()).toEqual([]);
   });
 
   it("deletes a listing for good", async () => {

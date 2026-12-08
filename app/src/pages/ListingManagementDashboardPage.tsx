@@ -25,6 +25,9 @@ interface ActionHandlers {
   onDelete: (uid: number) => void;
 }
 
+const FIELD_LABELS: Record<string, string> = content.dashboard.fields;
+const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
+
 function ListingActions({
   listing,
   busy,
@@ -32,6 +35,7 @@ function ListingActions({
   onDelete,
 }: ActionHandlers & { listing: ManagedListing; busy: boolean }) {
   const isDraft = listing.status === "draft";
+  const unfinished = isDraft && listing.missingFields.length > 0;
   const address = formatAddress(listing);
   const toggle = isDraft ? content.dashboard.publish : content.dashboard.unpublish;
 
@@ -42,6 +46,14 @@ function ListingActions({
           {content.dashboard.status[listing.status]}
         </span>
       </p>
+      {unfinished && (
+        <p>
+          {content.dashboard.missing.replace(
+            "{fields}",
+            listFormat.format(listing.missingFields.map((field) => FIELD_LABELS[field] ?? field)),
+          )}
+        </p>
+      )}
       <ul className="usa-button-group">
         {!isDraft && (
           <li className="usa-button-group__item">
@@ -54,17 +66,19 @@ function ListingActions({
             </Link>
           </li>
         )}
-        <li className="usa-button-group__item">
-          <button
-            className={isDraft ? "usa-button" : "usa-button usa-button--outline"}
-            type="button"
-            disabled={busy}
-            aria-label={`${toggle} ${address}`}
-            onClick={() => onSetStatus(listing.uid, isDraft ? "published" : "draft")}
-          >
-            {toggle}
-          </button>
-        </li>
+        {!unfinished && (
+          <li className="usa-button-group__item">
+            <button
+              className={isDraft ? "usa-button" : "usa-button usa-button--outline"}
+              type="button"
+              disabled={busy}
+              aria-label={`${toggle} ${address}`}
+              onClick={() => onSetStatus(listing.uid, isDraft ? "published" : "draft")}
+            >
+              {toggle}
+            </button>
+          </li>
+        )}
         <li className="usa-button-group__item">
           <button
             className="usa-button usa-button--secondary"

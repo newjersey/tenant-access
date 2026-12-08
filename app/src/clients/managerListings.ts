@@ -6,9 +6,9 @@ export interface NewListing {
   address: string;
   city: string;
   zipCode: string;
-  rent: number;
-  bedrooms: number;
-  bathrooms: number;
+  rent: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
   description: string | null;
 }
 
@@ -16,6 +16,7 @@ export type ListingStatus = "draft" | "published";
 
 export interface ManagedListing extends Listing {
   status: ListingStatus;
+  missingFields: string[];
 }
 
 // Served from the same host as /auth/*, since that's where the session cookie lives

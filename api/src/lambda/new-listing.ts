@@ -3,9 +3,9 @@ export interface NewListing {
   address: string;
   city: string;
   zipCode: string;
-  rent: number;
-  bedrooms: number;
-  bathrooms: number;
+  rent: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
   description: string | null;
 }
 
@@ -29,10 +29,12 @@ const bathroomCount = (value: unknown): number | undefined =>
     ? value
     : undefined;
 
-const optionalText = (value: unknown, maxLength: number): string | null | undefined =>
-  value === undefined || value === null || value === "" ? null : text(value, maxLength);
+const optional = <T>(
+  value: unknown,
+  parse: (value: unknown) => T | undefined,
+): T | null | undefined =>
+  value === undefined || value === null || value === "" ? null : parse(value);
 
-// Returns undefined for anything that isn't a complete, valid listing
 export function parseNewListing(body: string | null): NewListing | undefined {
   let input: unknown;
   try {
@@ -49,10 +51,10 @@ export function parseNewListing(body: string | null): NewListing | undefined {
     address: text(fields.address, MAX_SHORT_TEXT),
     city: text(fields.city, MAX_SHORT_TEXT),
     zipCode: zipCode && ZIP_PATTERN.test(zipCode) ? zipCode : undefined,
-    rent: wholeNumber(fields.rent, 1, 999_999),
-    bedrooms: wholeNumber(fields.bedrooms, 0, 10),
-    bathrooms: bathroomCount(fields.bathrooms),
-    description: optionalText(fields.description, MAX_DESCRIPTION),
+    rent: optional(fields.rent, (value) => wholeNumber(value, 1, 999_999)),
+    bedrooms: optional(fields.bedrooms, (value) => wholeNumber(value, 0, 10)),
+    bathrooms: optional(fields.bathrooms, bathroomCount),
+    description: optional(fields.description, (value) => text(value, MAX_DESCRIPTION)),
   };
 
   return Object.values(listing).some((value) => value === undefined)

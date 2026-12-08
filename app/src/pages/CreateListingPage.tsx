@@ -17,15 +17,22 @@ export const DUMMY_LISTING: NewListing = {
   description: "Created from the placeholder form.",
 };
 
+export const DUMMY_UNFINISHED_LISTING: NewListing = {
+  ...DUMMY_LISTING,
+  rent: null,
+  bedrooms: null,
+  bathrooms: null,
+  description: null,
+};
+
 function CreateListingPage() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<"idle" | "submitting" | "error">("idle");
 
-  const submit = async (event: SubmitEvent) => {
-    event.preventDefault();
+  const save = async (listing: NewListing) => {
     setStatus("submitting");
     try {
-      const created = await createListing(DUMMY_LISTING);
+      const created = await createListing(listing);
       if (created) {
         void navigate("/listing-management-dashboard");
       } else {
@@ -34,6 +41,11 @@ function CreateListingPage() {
     } catch {
       setStatus("error");
     }
+  };
+
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    void save(DUMMY_LISTING);
   };
 
   return (
@@ -48,6 +60,14 @@ function CreateListingPage() {
           disabled={status === "submitting"}
         >
           {content.create.submit}
+        </button>
+        <button
+          className="usa-button usa-button--outline margin-top-2"
+          type="button"
+          disabled={status === "submitting"}
+          onClick={() => void save(DUMMY_UNFINISHED_LISTING)}
+        >
+          {content.create.submitUnfinished}
         </button>
       </form>
     </div>

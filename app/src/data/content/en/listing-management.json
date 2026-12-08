@@ -12,17 +12,24 @@
       "draft": "Unpublished draft",
       "published": "Published"
     },
+    "missing": "Add {fields} to publish.",
+    "fields": {
+      "rent": "rent",
+      "bedrooms": "bedrooms",
+      "bathrooms": "bathrooms"
+    },
+    "view": "View",
     "publish": "Publish",
     "unpublish": "Unpublish",
-    "view": "View",
     "delete": "Delete",
     "confirmDelete": "Delete this listing? This can't be undone.",
     "actionError": "We couldn't update that listing. Please try again."
   },
   "create": {
     "heading": "Create a listing",
-    "placeholder": "Submitting creates an unpublished draft: a sample 2-bedroom, 1-bath listing at 1 Sample St, Trenton, NJ 08608, renting for $1,500 a month. Publish it from your listings.",
+    "placeholder": "Submitting creates an unpublished draft: a sample 2-bedroom, 1-bath listing at 1 Sample St, Trenton, NJ 08608, renting for $1,500 a month. Publish it from your listings. Or save an unfinished draft with only the name and address.",
     "submit": "Submit",
+    "submitUnfinished": "Save unfinished draft",
     "error": "We couldn't create your listing. Please try again later."
   }
 }

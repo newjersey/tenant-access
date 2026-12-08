@@ -6,12 +6,19 @@ import { LISTING_SELECT_COLUMNS, type ListingRow } from "./listing-columns.js";
 import { parseNewListing, parsePublished } from "./new-listing.js";
 import { findSession } from "./property-manager-sessions.js";
 
-type ManagedListingRow = ListingRow & { status: "draft" | "published" };
+type ManagedListingRow = ListingRow & { status: "draft" | "published"; missingFields: string[] };
 
 const UID_PATTERN = /^\d{1,9}$/;
 
+const MISSING_FIELDS = `ARRAY_REMOVE(ARRAY[
+    CASE WHEN rent IS NULL THEN 'rent' END,
+    CASE WHEN bedrooms IS NULL THEN 'bedrooms' END,
+    CASE WHEN bathrooms IS NULL THEN 'bathrooms' END
+  ], NULL)`;
+
 const MANAGED_COLUMNS = `${LISTING_SELECT_COLUMNS},
-  CASE WHEN shown_to_public THEN 'published' ELSE 'draft' END AS status`;
+  CASE WHEN shown_to_public THEN 'published' ELSE 'draft' END AS status,
+  ${MISSING_FIELDS} AS "missingFields"`;
 
 const OWNED_SQL = `
   SELECT
@@ -37,8 +44,15 @@ const SET_STATUS_SQL = `
   UPDATE listings
   SET shown_to_public = $3, last_updated = NOW()
   WHERE uid = $1 AND owner_resident_id = $2
+    AND (NOT $3 OR cardinality(${MISSING_FIELDS}) = 0)
   RETURNING
     ${MANAGED_COLUMNS}
+`;
+
+const OWNED_MISSING_SQL = `
+  SELECT ${MISSING_FIELDS} AS "missingFields"
+  FROM listings
+  WHERE uid = $1 AND owner_resident_id = $2
 `;
 
 const DELETE_SQL = "DELETE FROM listings WHERE uid = $1 AND owner_resident_id = $2";
@@ -104,7 +118,18 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       session.residentId,
       published,
     ]);
-    return rows[0] ? reply(200, { success: true, listing: rows[0] }) : reply(404, NOT_FOUND);
+    if (rows[0]) return reply(200, { success: true, listing: rows[0] });
+
+    const owned = await pool.query<{ missingFields: string[] }>(OWNED_MISSING_SQL, [
+      uid,
+      session.residentId,
+    ]);
+    if (!owned.rows[0]) return reply(404, NOT_FOUND);
+    return reply(409, {
+      success: false,
+      error: "Listing is incomplete",
+      missingFields: owned.rows[0].missingFields,
+    });
   } catch (error) {
     console.error("Manager listings request failed:", error);
     return reply(500, { success: false, error: "Unable to load listings" });

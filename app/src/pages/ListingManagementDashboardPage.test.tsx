@@ -73,7 +73,11 @@ describe("ListingManagementDashboardPage", () => {
     expect(await screen.findByText(content.dashboard.error)).toBeInTheDocument();
   });
 
-  const draft = { ...makeListing({ uid: 100000000, rent: 1450 }), status: "draft" };
+  const draft = {
+    ...makeListing({ uid: 100000000, rent: 1450 }),
+    status: "draft",
+    missingFields: [],
+  };
 
   const mockSequence = (...responses: Partial<Response>[]) => {
     const fetchMock = vi.fn();
@@ -147,5 +151,18 @@ describe("ListingManagementDashboardPage", () => {
     expect(await screen.findByText(content.dashboard.actionError)).toBeInTheDocument();
     expect(screen.getByText(content.dashboard.status.draft)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Publish / })).toBeEnabled();
+  });
+
+  it("says what an unfinished draft needs instead of offering to publish it", async () => {
+    mockSequence({
+      ok: true,
+      status: 200,
+      json: async () => ({ listings: [{ ...draft, missingFields: ["rent", "bathrooms"] }] }),
+    });
+    renderAt();
+
+    expect(await screen.findByText("Add rent and bathrooms to publish.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Publish / })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Delete / })).toBeInTheDocument();
   });
 });
