@@ -10,6 +10,7 @@ type ManagedListingRow = ListingRow & { status: "draft" | "published"; missingFi
 
 const UID_PATTERN = /^\d{1,9}$/;
 
+// TODO: expand to all required fields
 const MISSING_FIELDS = `ARRAY_REMOVE(ARRAY[
     CASE WHEN rent IS NULL THEN 'rent' END,
     CASE WHEN bedrooms IS NULL THEN 'bedrooms' END,
@@ -49,7 +50,7 @@ const SET_STATUS_SQL = `
     ${MANAGED_COLUMNS}
 `;
 
-const OWNED_MISSING_SQL = `
+const BLOCKERS_TO_PUBLISHING_SQL = `
   SELECT ${MISSING_FIELDS} AS "missingFields"
   FROM listings
   WHERE uid = $1 AND owner_resident_id = $2
@@ -120,15 +121,15 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
     ]);
     if (rows[0]) return reply(200, { success: true, listing: rows[0] });
 
-    const owned = await pool.query<{ missingFields: string[] }>(OWNED_MISSING_SQL, [
+    const blockers = await pool.query<{ missingFields: string[] }>(BLOCKERS_TO_PUBLISHING_SQL, [
       uid,
       session.residentId,
     ]);
-    if (!owned.rows[0]) return reply(404, NOT_FOUND);
+    if (!blockers.rows[0]) return reply(404, NOT_FOUND);
     return reply(409, {
       success: false,
       error: "Listing is incomplete",
-      missingFields: owned.rows[0].missingFields,
+      missingFields: blockers.rows[0].missingFields,
     });
   } catch (error) {
     console.error("Manager listings request failed:", error);
