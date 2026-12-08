@@ -65,7 +65,12 @@ async function searchUids(): Promise<number[]> {
   return listings.map((listing: { uid: number }) => listing.uid);
 }
 
-async function callListing(method: "PUT" | "PATCH" | "DELETE", uid: number, token: string, body?: unknown) {
+async function callListing(
+  method: "PUT" | "PATCH" | "DELETE",
+  uid: number,
+  token: string,
+  body?: unknown,
+) {
   const event = {
     httpMethod: method,
     headers: { Cookie: `session=${token}`, Origin: ORIGIN },

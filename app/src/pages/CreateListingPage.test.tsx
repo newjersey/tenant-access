@@ -109,5 +109,4 @@ describe("CreateListingPage", () => {
     expect(await screen.findByText(content.edit.incomplete)).toBeInTheDocument();
     expect(screen.queryByText(content.edit.error)).not.toBeInTheDocument();
   });
-
 });
