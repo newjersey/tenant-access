@@ -3,7 +3,7 @@ import { readCookie, SESSION_COOKIE } from "./cookies.js";
 import { getPool } from "./db.js";
 import { corsHeaders, headerValue, respondWithCredentials } from "./http-response.js";
 import { LISTING_SELECT_COLUMNS, type ListingRow } from "./listing-columns.js";
-import { validateDraftListing, readRequestedStatus } from "./new-listing.js";
+import { readRequestedStatus, validateDraftListing } from "./new-listing.js";
 import { findSession } from "./property-manager-sessions.js";
 
 type ManagedListingRow = ListingRow & { status: "draft" | "published"; missingFields: string[] };

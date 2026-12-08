@@ -39,7 +39,9 @@ describe("validateDraftListing", () => {
   });
 
   it.each(["name", "address", "city", "zipCode"])("rejects a draft without %s", (field) => {
-    expect(validateDraftListing(JSON.stringify({ ...EXAMPLE, [field]: undefined }))).toBeUndefined();
+    expect(
+      validateDraftListing(JSON.stringify({ ...EXAMPLE, [field]: undefined })),
+    ).toBeUndefined();
   });
 
   it.each([
