@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseNewListing } from "./new-listing.js";
+import { validateDraftListing } from "./new-listing.js";
 
 const IDENTITY = {
   name: "Maple Court",
@@ -18,19 +18,19 @@ const EXAMPLE = {
 
 const UNFILLED = { rent: null, bedrooms: null, bathrooms: null, description: null };
 
-describe("parseNewListing", () => {
+describe("validateDraftListing", () => {
   it("accepts a complete listing", () => {
-    expect(parseNewListing(JSON.stringify(EXAMPLE))).toEqual(EXAMPLE);
+    expect(validateDraftListing(JSON.stringify(EXAMPLE))).toEqual(EXAMPLE);
   });
 
   it("accepts a draft with just a name and address, leaving the rest null", () => {
-    expect(parseNewListing(JSON.stringify(IDENTITY))).toEqual({ ...IDENTITY, ...UNFILLED });
+    expect(validateDraftListing(JSON.stringify(IDENTITY))).toEqual({ ...IDENTITY, ...UNFILLED });
   });
 
   it("treats nulls and blanks as left out", () => {
     const body = { ...EXAMPLE, rent: null, bedrooms: "", description: "" };
 
-    expect(parseNewListing(JSON.stringify(body))).toEqual({
+    expect(validateDraftListing(JSON.stringify(body))).toEqual({
       ...EXAMPLE,
       rent: null,
       bedrooms: null,
@@ -39,7 +39,7 @@ describe("parseNewListing", () => {
   });
 
   it.each(["name", "address", "city", "zipCode"])("rejects a draft without %s", (field) => {
-    expect(parseNewListing(JSON.stringify({ ...EXAMPLE, [field]: undefined }))).toBeUndefined();
+    expect(validateDraftListing(JSON.stringify({ ...EXAMPLE, [field]: undefined }))).toBeUndefined();
   });
 
   it.each([
@@ -48,6 +48,6 @@ describe("parseNewListing", () => {
     ["bathrooms", 0.25],
     ["description", 5],
   ])("rejects an invalid %s rather than dropping it", (field, value) => {
-    expect(parseNewListing(JSON.stringify({ ...EXAMPLE, [field]: value }))).toBeUndefined();
+    expect(validateDraftListing(JSON.stringify({ ...EXAMPLE, [field]: value }))).toBeUndefined();
   });
 });

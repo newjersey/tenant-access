@@ -35,7 +35,7 @@ const optional = <T>(
 ): T | null | undefined =>
   value === undefined || value === null || value === "" ? null : parse(value);
 
-export function parseNewListing(body: string | null): NewListing | undefined {
+export function validateDraftListing(body: string | null): NewListing | undefined {
   let input: unknown;
   try {
     input = JSON.parse(body ?? "");
@@ -62,7 +62,7 @@ export function parseNewListing(body: string | null): NewListing | undefined {
     : (listing as NewListing);
 }
 
-export function parsePublished(body: string | null): boolean | undefined {
+export function readRequestedStatus(body: string | null): boolean | undefined {
   let input: unknown;
   try {
     input = JSON.parse(body ?? "");
