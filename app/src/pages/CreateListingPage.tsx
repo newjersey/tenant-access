@@ -10,7 +10,6 @@ import {
 import Alert from "@/components/Alert/Alert";
 import content from "@/data/content/en/listing-management.json";
 
-// Placeholder until the multi-page form collects real values
 export const DUMMY_LISTING: NewListing = {
   name: "Sample Listing",
   address: "1 Sample St",
@@ -32,8 +31,7 @@ export const DUMMY_UNFINISHED_LISTING: NewListing = {
 
 function CreateListingPage() {
   const navigate = useNavigate();
-  // Set when editing, at /listing-management-dashboard/:uid/edit
-  const { uid } = useParams();
+  const { uid } = useParams(); // only present when editing
   const text = uid ? content.edit : content.create;
   const [status, setStatus] = useState<"idle" | "submitting" | "error" | "incomplete">("idle");
 
