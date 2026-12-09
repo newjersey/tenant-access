@@ -29,7 +29,7 @@ export const DUMMY_UNFINISHED_LISTING: NewListing = {
   description: null,
 };
 
-function CreateListingPage() {
+function ListingFormPage() {
   const navigate = useNavigate();
   const { uid } = useParams(); // only present when editing
   const text = uid ? content.edit : content.create;
@@ -81,4 +81,4 @@ function CreateListingPage() {
   );
 }
 
-export default CreateListingPage;
+export default ListingFormPage;
