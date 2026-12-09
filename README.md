@@ -245,6 +245,19 @@ POST:
 If the `session` Cookie contains a valid token, this creates a new listing associated with the signed-in user.
 </details>
 
+<details>
+<summary><code>/manager/listings/:uid</code></summary>
+
+PUT:
+If the `session` Cookie contains a valid token for the owner of the given `uid`, this edits the listing.
+
+PATCH:
+If the `session` Cookie contains a valid token for the owner of the given `uid`, this edits the listing.
+
+DELETE:
+If the `session` Cookie contains a valid token for the owner of the given `uid`, this deletes the listing.
+</details>
+
 ### Frontend Hosting
 
 The React app in `app/` is hosted by AWS Amplify, which is **not** managed by the CDK stack in

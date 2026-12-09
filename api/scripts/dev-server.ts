@@ -22,6 +22,7 @@ const ROUTES: [RegExp, Handler][] = [
   [/^\/auth\/logout$/, logout],
   [/^\/auth\/session$/, getSession],
   [/^\/manager\/listings$/, managerListings],
+  [/^\/manager\/listings\/(?<uid>[^/]+)$/, managerListings],
   [/^\/listings\/search$/, searchListings],
   [/^\/listings\/(?<uid>[^/]+)$/, getListing],
 ];

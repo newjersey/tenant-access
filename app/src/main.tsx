@@ -6,9 +6,9 @@ import "@/index.css";
 import App from "@/App.tsx";
 import ErrorFallback from "@/components/ErrorBoundary/ErrorFallback";
 import RouteErrorFallback from "@/components/ErrorBoundary/RouteErrorFallback";
-import CreateListingPage from "@/pages/CreateListingPage";
 import HomePage from "@/pages/HomePage";
 import ListingDetailPage from "@/pages/ListingDetailPage";
+import ListingFormPage from "@/pages/ListingFormPage";
 import ListingManagementDashboardPage from "@/pages/ListingManagementDashboardPage";
 import ListingManagementPage from "@/pages/ListingManagementPage";
 import SearchResultsPage from "@/pages/SearchResultsPage";
@@ -42,7 +42,11 @@ const router = createBrowserRouter([
       },
       {
         path: "listing-management-dashboard/new",
-        element: <CreateListingPage />,
+        element: <ListingFormPage />,
+      },
+      {
+        path: "listing-management-dashboard/:uid/edit",
+        element: <ListingFormPage />,
       },
       {
         path: "*",

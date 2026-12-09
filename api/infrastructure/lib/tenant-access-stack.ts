@@ -502,7 +502,7 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(getSessionLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(getSessionLambda);
 
-    // Serves /manager/listings GET and POST: property manager's listings
+    // Serves /manager/listings (GET, POST) and /manager/listings/{uid} (PUT, PATCH, DELETE)
     const managerListingsLambda = new NodejsFunction(this, "ManagerListingsFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,
       entry: "src/lambda/manager-listings.ts",
@@ -638,17 +638,24 @@ export class TenantAccessStack extends cdk.Stack {
       .addResource("session")
       .addMethod("GET", new apigateway.LambdaIntegration(getSessionLambda));
 
+    const managerCors = {
+      allowOrigins: props.allowedOrigins.split(",").map((origin) => origin.trim()),
+      allowHeaders: ["Content-Type"],
+      allowCredentials: true,
+    };
     const managerListingsResource = njHRCApi.root.addResource("manager").addResource("listings", {
-      defaultCorsPreflightOptions: {
-        allowOrigins: props.allowedOrigins.split(",").map((origin) => origin.trim()),
-        allowMethods: ["GET", "POST"],
-        allowHeaders: ["Content-Type"],
-        allowCredentials: true,
-      },
+      defaultCorsPreflightOptions: { ...managerCors, allowMethods: ["GET", "POST"] },
     });
     const managerListingsIntegration = new apigateway.LambdaIntegration(managerListingsLambda);
     managerListingsResource.addMethod("GET", managerListingsIntegration);
     managerListingsResource.addMethod("POST", managerListingsIntegration);
+
+    const managerListingResource = managerListingsResource.addResource("{uid}", {
+      defaultCorsPreflightOptions: { ...managerCors, allowMethods: ["PUT", "PATCH", "DELETE"] },
+    });
+    managerListingResource.addMethod("PUT", managerListingsIntegration);
+    managerListingResource.addMethod("PATCH", managerListingsIntegration);
+    managerListingResource.addMethod("DELETE", managerListingsIntegration);
 
     const photosRole = new iam.Role(this, "PhotosIntegrationRole", {
       assumedBy: new iam.ServicePrincipal("apigateway.amazonaws.com"),

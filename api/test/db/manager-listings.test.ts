@@ -9,6 +9,7 @@ const ORIGIN = "https://app.example.gov";
 vi.stubEnv("ALLOWED_ORIGINS", ORIGIN);
 const { handler } = await import("../../src/lambda/manager-listings.js");
 const { handler: search } = await import("../../src/lambda/search-listings.js");
+const { handler: getListing } = await import("../../src/lambda/get-listing.js");
 
 let db: Client;
 
@@ -64,8 +65,32 @@ async function searchUids(): Promise<number[]> {
   return listings.map((listing: { uid: number }) => listing.uid);
 }
 
+async function callListing(
+  method: "PUT" | "PATCH" | "DELETE",
+  uid: number,
+  token: string,
+  body?: unknown,
+) {
+  const event = {
+    httpMethod: method,
+    headers: { Cookie: `session=${token}`, Origin: ORIGIN },
+    pathParameters: { uid: String(uid) },
+    body: body === undefined ? null : JSON.stringify(body),
+  } as unknown as APIGatewayProxyEvent;
+  const response = await handler(event);
+  return { ...response, json: JSON.parse(response.body) };
+}
+
+async function publicStatusCode(uid: number): Promise<number> {
+  const event = {
+    headers: {},
+    pathParameters: { uid: String(uid) },
+  } as unknown as APIGatewayProxyEvent;
+  return (await getListing(event)).statusCode;
+}
+
 describe("manager-listings against a real database", () => {
-  it("creates a listing the manager then sees, alongside scraped ones in public search", async () => {
+  it("creates an unpublished draft the manager sees but the public doesn't", async () => {
     await seedListing(db, makeListing(1004416));
     const token = await signIn(1);
 
@@ -81,6 +106,8 @@ describe("manager-listings against a real database", () => {
       photoKeys: [],
       isWaitlistOpen: false,
       fullListingUrl: null,
+      status: "draft",
+      missingFields: [],
     });
     expect(created.headers).toMatchObject({
       "Cache-Control": "no-store",
@@ -88,12 +115,143 @@ describe("manager-listings against a real database", () => {
       "Access-Control-Allow-Credentials": "true",
     });
 
-    const mine = await call("GET", token);
-    expect(mine.statusCode).toBe(200);
-    expect(mine.json.listings.map((listing: { uid: number }) => listing.uid)).toEqual([100000000]);
+    const myListings = (await call("GET", token)).json.listings;
+    expect(myListings.map((l: { uid: number; status: string }) => [l.uid, l.status])).toEqual([
+      [100000000, "draft"],
+    ]);
+    expect(await searchUids()).toEqual([1004416]);
+    expect(await publicStatusCode(100000000)).toBe(404);
+  });
 
-    // Newest first, since it's stamped as just updated
+  it("publishes a draft into public search, and unpublishes it back out", async () => {
+    await seedListing(db, makeListing(1004416));
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+
+    const published = await callListing("PATCH", 100000000, token, { status: "published" });
+
+    expect(published.statusCode).toBe(200);
+    expect(published.json.listing).toMatchObject({ uid: 100000000, status: "published" });
+    // Newest first, since publishing stamps it as just updated
     expect(await searchUids()).toEqual([100000000, 1004416]);
+    expect(await publicStatusCode(100000000)).toBe(200);
+
+    const unpublished = await callListing("PATCH", 100000000, token, { status: "draft" });
+
+    expect(unpublished.json.listing.status).toBe("draft");
+    expect(await searchUids()).toEqual([1004416]);
+    expect(await publicStatusCode(100000000)).toBe(404);
+  });
+
+  it("refuses to publish an unfinished draft, saying what it still needs", async () => {
+    const token = await signIn(1);
+    const created = await call("POST", token, {
+      name: "Maple Court",
+      address: "12 Maple Ave",
+      city: "Trenton",
+      zipCode: "08608",
+    });
+
+    expect(created.statusCode).toBe(201);
+    expect(created.json.listing).toMatchObject({
+      rent: null,
+      bedrooms: null,
+      bathrooms: null,
+      status: "draft",
+      missingFields: ["rent", "bedrooms", "bathrooms"],
+    });
+
+    const refused = await callListing("PATCH", 100000000, token, { status: "published" });
+
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json).toEqual({
+      success: false,
+      error: "Listing is incomplete",
+      missingFields: ["rent", "bedrooms", "bathrooms"],
+    });
+    expect((await call("GET", token)).json.listings[0].status).toBe("draft");
+    expect(await searchUids()).toEqual([]);
+  });
+
+  it("edits a draft back and forth between unfinished and finished", async () => {
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+
+    const unfinished = await callListing("PUT", 100000000, token, {
+      ...NEW_LISTING,
+      rent: null,
+      bedrooms: null,
+    });
+
+    expect(unfinished.statusCode).toBe(200);
+    expect(unfinished.json.listing).toMatchObject({
+      rent: null,
+      status: "draft",
+      missingFields: ["rent", "bedrooms"],
+    });
+
+    const finished = await callListing("PUT", 100000000, token, {
+      ...NEW_LISTING,
+      name: "Maple Court East",
+    });
+
+    expect(finished.json.listing).toMatchObject({
+      name: "Maple Court East",
+      rent: 1450,
+      missingFields: [],
+    });
+  });
+
+  it("edits a published listing in place, but won't leave it unfinished", async () => {
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+    await callListing("PATCH", 100000000, token, { status: "published" });
+
+    const renamed = await callListing("PUT", 100000000, token, {
+      ...NEW_LISTING,
+      name: "Maple Court East",
+    });
+
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json.listing).toMatchObject({ name: "Maple Court East", status: "published" });
+
+    const refused = await callListing("PUT", 100000000, token, { ...NEW_LISTING, rent: null });
+
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json).toEqual({
+      success: false,
+      error: "Published listing must stay complete",
+      missingFields: ["rent"],
+    });
+    const [listing] = (await call("GET", token)).json.listings;
+    expect(listing).toMatchObject({ name: "Maple Court East", rent: 1450, status: "published" });
+  });
+
+  it("deletes a listing for good", async () => {
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+
+    expect((await callListing("DELETE", 100000000, token)).statusCode).toBe(200);
+    expect((await call("GET", token)).json.listings).toEqual([]);
+    expect((await callListing("DELETE", 100000000, token)).statusCode).toBe(404);
+  });
+
+  it("won't let a manager publish or delete another's listing, or a scraped one", async () => {
+    await seedListing(db, makeListing(1004416));
+    const owner = await signIn(1);
+    const other = await signIn(2);
+    await call("POST", owner, NEW_LISTING);
+
+    for (const uid of [100000000, 1004416]) {
+      expect((await callListing("PATCH", uid, other, { status: "published" })).statusCode).toBe(
+        404,
+      );
+      expect((await callListing("DELETE", uid, other)).statusCode).toBe(404);
+      expect((await callListing("PUT", uid, other, NEW_LISTING)).statusCode).toBe(404);
+    }
+
+    expect((await call("GET", owner)).json.listings[0].status).toBe("draft");
+    expect(await searchUids()).toEqual([1004416]);
   });
 
   it("only shows each manager their own listings, never scraped ones", async () => {
@@ -104,9 +262,9 @@ describe("manager-listings against a real database", () => {
     await call("POST", second, { ...NEW_LISTING, name: "Oak Terrace" });
     await call("POST", first, { ...NEW_LISTING, name: "Birch Hall" });
 
-    const mine = await call("GET", first);
+    const myListings = (await call("GET", first)).json.listings;
 
-    expect(mine.json.listings.map((listing: { name: string }) => listing.name)).toEqual([
+    expect(myListings.map((listing: { name: string }) => listing.name)).toEqual([
       "Birch Hall",
       "Maple Court",
     ]);
@@ -158,5 +316,27 @@ describe("manager-listings against a real database", () => {
     } finally {
       await db.query("ALTER TABLE listings ADD COLUMN website TEXT");
     }
+  });
+
+  it("rolls back a failed edit and keeps serving requests", async () => {
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+    await db.query("ALTER TABLE listings DROP COLUMN website");
+
+    try {
+      const result = await callListing("PUT", 100000000, token, {
+        ...NEW_LISTING,
+        name: "Maple Court East",
+      });
+
+      expect(result.statusCode).toBe(500);
+      expect(result.body).not.toContain("website");
+    } finally {
+      // Would block if the edit's transaction were left open, still holding its lock on listings
+      await db.query("ALTER TABLE listings ADD COLUMN website TEXT");
+    }
+
+    const [listing] = (await call("GET", token)).json.listings;
+    expect(listing.name).toBe("Maple Court");
   });
 });

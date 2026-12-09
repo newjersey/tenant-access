@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import content from "@/data/content/en/listing-management.json";
-import CreateListingPage, { DUMMY_LISTING } from "./CreateListingPage";
+import ListingFormPage, { DUMMY_LISTING, DUMMY_UNFINISHED_LISTING } from "./ListingFormPage";
 
 const assign = vi.fn();
 
@@ -14,7 +14,7 @@ const mockCreate = (response: Partial<Response>) => {
 const renderPage = () => {
   const router = createMemoryRouter(
     [
-      { path: "/listing-management-dashboard/new", element: <CreateListingPage /> },
+      { path: "/listing-management-dashboard/new", element: <ListingFormPage /> },
       { path: "/listing-management-dashboard", element: <p>dashboard</p> },
     ],
     { initialEntries: ["/listing-management-dashboard/new"] },
@@ -25,7 +25,21 @@ const renderPage = () => {
 
 const submit = () => userEvent.click(screen.getByRole("button", { name: content.create.submit }));
 
-describe("CreateListingPage", () => {
+const renderEdit = () => {
+  const router = createMemoryRouter(
+    [
+      { path: "/listing-management-dashboard/:uid/edit", element: <ListingFormPage /> },
+      { path: "/listing-management-dashboard", element: <p>dashboard</p> },
+    ],
+    { initialEntries: ["/listing-management-dashboard/100000000/edit"] },
+  );
+  render(<RouterProvider router={router} />);
+};
+
+const saveUnfinished = () =>
+  userEvent.click(screen.getByRole("button", { name: content.create.submitUnfinished }));
+
+describe("ListingFormPage", () => {
   beforeEach(() => {
     vi.stubGlobal("location", { ...window.location, assign });
   });
@@ -68,5 +82,31 @@ describe("CreateListingPage", () => {
 
     expect(await screen.findByText(content.create.error)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: content.create.submit })).toBeEnabled();
+  });
+
+  it("saves over an existing listing when editing", async () => {
+    mockCreate({ ok: true, status: 200, json: async () => ({ listing: { uid: 100000000 } }) });
+    renderEdit();
+
+    expect(screen.getByRole("heading", { name: content.edit.heading })).toBeInTheDocument();
+    await saveUnfinished();
+
+    expect(await screen.findByText("dashboard")).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith("/manager/listings/100000000", {
+      method: "PUT",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(DUMMY_UNFINISHED_LISTING),
+    });
+  });
+
+  it("explains why a published listing can't be saved unfinished", async () => {
+    mockCreate({ ok: false, status: 409, json: async () => ({ missingFields: ["rent"] }) });
+    renderEdit();
+
+    await saveUnfinished();
+
+    expect(await screen.findByText(content.edit.incomplete)).toBeInTheDocument();
+    expect(screen.queryByText(content.edit.error)).not.toBeInTheDocument();
   });
 });

@@ -7,12 +7,36 @@
     "createNew": "Create New",
     "loading": "Loading your listings…",
     "empty": "You haven't created any listings yet.",
-    "error": "We couldn't load your listings. Please try again later."
+    "error": "We couldn't load your listings. Please try again later.",
+    "status": {
+      "draft": "Unpublished draft",
+      "published": "Published"
+    },
+    "missing": "Add {fields} to publish.",
+    "fields": {
+      "rent": "rent",
+      "bedrooms": "bedrooms",
+      "bathrooms": "bathrooms"
+    },
+    "edit": "Edit",
+    "view": "View",
+    "publish": "Publish",
+    "unpublish": "Unpublish",
+    "delete": "Delete",
+    "confirmDelete": "Delete this listing? This can't be undone.",
+    "actionError": "We couldn't update that listing. Please try again."
   },
   "create": {
     "heading": "Create a listing",
-    "placeholder": "Submitting creates a sample 2-bedroom, 1-bath listing at 1 Sample St, Trenton, NJ 08608, renting for $1,500 a month.",
+    "placeholder": "Submitting creates an unpublished draft: a sample 2-bedroom, 1-bath listing at 1 Sample St, Trenton, NJ 08608, renting for $1,500 a month. Publish it from your listings. Or save an unfinished draft with only the name and address.",
     "submit": "Submit",
+    "submitUnfinished": "Save unfinished draft",
     "error": "We couldn't create your listing. Please try again later."
+  },
+  "edit": {
+    "heading": "Edit listing",
+    "placeholder": "Saving replaces this listing's details with the same sample values: the full set, or only the name and address.",
+    "incomplete": "Published listings need every required detail. Unpublish this listing first to save it unfinished.",
+    "error": "We couldn't save your changes. Please try again later."
   }
 }

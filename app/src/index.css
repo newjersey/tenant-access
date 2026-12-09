@@ -17,11 +17,6 @@ summary {
   top: -1px;
 }
 
-.button-tag:hover .usa-icon,
-.button-tag:active .usa-icon {
-  color: #ffffff;
-}
-
 .color-info-lighter {
   background-color: #f7f9fa;
 }
@@ -51,7 +46,7 @@ summary {
   position: absolute;
 }
 
-.listing-card .usa-card__container:hover {
+.listing-card:has(.listing-card__link) .usa-card__container:hover {
   border-color: #71767a;
 }
 
@@ -285,6 +280,11 @@ summary {
 
 .listing-detail__checklist .usa-icon {
   flex-shrink: 0;
+}
+
+.button-tag:hover .usa-icon,
+.button-tag:active .usa-icon {
+  color: #ffffff;
 }
 
 .listing-detail__photo {
