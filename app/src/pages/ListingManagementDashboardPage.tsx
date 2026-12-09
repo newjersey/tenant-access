@@ -175,12 +175,21 @@ function ListingManagementDashboardPage() {
         : current,
     );
 
-  // Each action resolves false when the session has ended
-  const run = async (uid: number, action: () => Promise<boolean>) => {
+  const runListingAction = async <T,>(
+    uid: number,
+    request: () => Promise<T | null | false>,
+    onSuccess: (result: T) => void,
+  ) => {
     setBusyUid(uid);
     setActionFailed(false);
     try {
-      if (!(await action())) signIn();
+      const result = await request();
+      if (result === null || result === false) {
+        // no valid session
+        signIn();
+      } else {
+        onSuccess(result);
+      }
     } catch {
       setActionFailed(true);
     } finally {
@@ -189,22 +198,21 @@ function ListingManagementDashboardPage() {
   };
 
   const onSetStatus = (uid: number, status: ListingStatus) => {
-    void run(uid, async () => {
-      const updated = await setListingStatus(uid, status);
-      if (updated) {
-        updateListings((listings) => listings.map((l) => (l.uid === uid ? updated : l)));
-      }
-      return updated !== null;
-    });
+    void runListingAction(
+      uid,
+      () => setListingStatus(uid, status),
+      (updated) =>
+        updateListings((listings) => listings.map((l) => (l.uid === uid ? updated : l))),
+    );
   };
 
   const onDelete = (uid: number) => {
     if (!window.confirm(content.dashboard.confirmDelete)) return;
-    void run(uid, async () => {
-      const deleted = await deleteListing(uid);
-      if (deleted) updateListings((listings) => listings.filter((l) => l.uid !== uid));
-      return deleted;
-    });
+    void runListingAction(
+      uid,
+      () => deleteListing(uid),
+      () => updateListings((listings) => listings.filter((l) => l.uid !== uid)),
+    );
   };
 
   return (
