@@ -7,8 +7,19 @@ import ListingFormPage, { DUMMY_LISTING, DUMMY_UNFINISHED_LISTING } from "./List
 
 const assign = vi.fn();
 
-const mockCreate = (response: Partial<Response>) => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+const SIGNED_IN = {
+  ok: true,
+  status: 200,
+  json: async () => ({ signedIn: true, email: "pat@example.com" }),
+};
+const SIGNED_OUT = { ok: true, status: 200, json: async () => ({ signedIn: false }) };
+const OWNED = { ok: true, status: 200, json: async () => ({ listing: { uid: 100000000 } }) };
+
+// Each response answers the next fetch, starting with the access check on load
+const mockFetch = (...responses: Partial<Response>[]) => {
+  const fetchMock = vi.fn();
+  for (const response of responses) fetchMock.mockResolvedValueOnce(response);
+  vi.stubGlobal("fetch", fetchMock);
 };
 
 const renderPage = () => {
@@ -23,8 +34,6 @@ const renderPage = () => {
   return router;
 };
 
-const submit = () => userEvent.click(screen.getByRole("button", { name: content.create.submit }));
-
 const renderEdit = () => {
   const router = createMemoryRouter(
     [
@@ -36,8 +45,11 @@ const renderEdit = () => {
   render(<RouterProvider router={router} />);
 };
 
-const saveUnfinished = () =>
-  userEvent.click(screen.getByRole("button", { name: content.create.submitUnfinished }));
+const submit = async () =>
+  userEvent.click(await screen.findByRole("button", { name: content.create.submit }));
+
+const saveUnfinished = async () =>
+  userEvent.click(await screen.findByRole("button", { name: content.create.submitUnfinished }));
 
 describe("ListingFormPage", () => {
   beforeEach(() => {
@@ -49,8 +61,53 @@ describe("ListingFormPage", () => {
     vi.clearAllMocks();
   });
 
+  it("sends a signed-out visitor to sign in without showing the create form", async () => {
+    mockFetch(SIGNED_OUT);
+    renderPage();
+
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/auth/login"));
+    expect(fetch).toHaveBeenCalledWith(
+      "/auth/session",
+      expect.objectContaining({ credentials: "include" }),
+    );
+    expect(screen.queryByRole("button", { name: content.create.submit })).not.toBeInTheDocument();
+  });
+
+  it("sends a signed-out visitor to sign in without showing the edit form", async () => {
+    mockFetch({ ok: false, status: 401 });
+    renderEdit();
+
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/auth/login"));
+    expect(fetch).toHaveBeenCalledWith(
+      "/manager/listings/100000000",
+      expect.objectContaining({ credentials: "include" }),
+    );
+    expect(screen.queryByRole("button", { name: content.create.submit })).not.toBeInTheDocument();
+  });
+
+  it("won't edit a listing the manager doesn't own", async () => {
+    mockFetch({ ok: false, status: 404 });
+    renderEdit();
+
+    expect(await screen.findByText(content.edit.notFound)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: content.create.submit })).not.toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("shows an error when the access check fails", async () => {
+    mockFetch({ ok: false, status: 500 });
+    renderPage();
+
+    expect(await screen.findByText(content.form.loadError)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: content.create.submit })).not.toBeInTheDocument();
+  });
+
   it("submits the placeholder listing and returns to the dashboard", async () => {
-    mockCreate({ ok: true, status: 201, json: async () => ({ listing: { uid: 100000000 } }) });
+    mockFetch(SIGNED_IN, {
+      ok: true,
+      status: 201,
+      json: async () => ({ listing: { uid: 100000000 } }),
+    });
     const router = renderPage();
 
     await submit();
@@ -65,8 +122,8 @@ describe("ListingFormPage", () => {
     });
   });
 
-  it("sends a signed-out manager to sign in", async () => {
-    mockCreate({ ok: false, status: 401 });
+  it("sends a manager whose session lapsed mid-form to sign in", async () => {
+    mockFetch(SIGNED_IN, { ok: false, status: 401 });
     renderPage();
 
     await submit();
@@ -75,7 +132,7 @@ describe("ListingFormPage", () => {
   });
 
   it("shows an error and lets them retry when creating fails", async () => {
-    mockCreate({ ok: false, status: 500 });
+    mockFetch(SIGNED_IN, { ok: false, status: 500 });
     renderPage();
 
     await submit();
@@ -85,7 +142,7 @@ describe("ListingFormPage", () => {
   });
 
   it("saves over an existing listing when editing", async () => {
-    mockCreate({ ok: true, status: 200, json: async () => ({ listing: { uid: 100000000 } }) });
+    mockFetch(OWNED, OWNED);
     renderEdit();
 
     expect(screen.getByRole("heading", { name: content.edit.heading })).toBeInTheDocument();
@@ -101,7 +158,7 @@ describe("ListingFormPage", () => {
   });
 
   it("explains why a published listing can't be saved unfinished", async () => {
-    mockCreate({ ok: false, status: 409, json: async () => ({ missingFields: ["rent"] }) });
+    mockFetch(OWNED, { ok: false, status: 409, json: async () => ({ missingFields: ["rent"] }) });
     renderEdit();
 
     await saveUnfinished();

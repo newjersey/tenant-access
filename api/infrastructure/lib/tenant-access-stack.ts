@@ -502,7 +502,7 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(getSessionLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(getSessionLambda);
 
-    // Serves /manager/listings (GET, POST) and /manager/listings/{uid} (PUT, PATCH, DELETE)
+    // Serves /manager/listings (GET, POST) and /manager/listings/{uid} (GET, PUT, PATCH, DELETE)
     const managerListingsLambda = new NodejsFunction(this, "ManagerListingsFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,
       entry: "src/lambda/manager-listings.ts",
@@ -651,8 +651,12 @@ export class TenantAccessStack extends cdk.Stack {
     managerListingsResource.addMethod("POST", managerListingsIntegration);
 
     const managerListingResource = managerListingsResource.addResource("{uid}", {
-      defaultCorsPreflightOptions: { ...managerCors, allowMethods: ["PUT", "PATCH", "DELETE"] },
+      defaultCorsPreflightOptions: {
+        ...managerCors,
+        allowMethods: ["GET", "PUT", "PATCH", "DELETE"],
+      },
     });
+    managerListingResource.addMethod("GET", managerListingsIntegration);
     managerListingResource.addMethod("PUT", managerListingsIntegration);
     managerListingResource.addMethod("PATCH", managerListingsIntegration);
     managerListingResource.addMethod("DELETE", managerListingsIntegration);
