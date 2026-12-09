@@ -128,7 +128,7 @@ function DashboardBody({
                 <ListingCard
                   key={listing.uid}
                   listing={listing}
-                  linked={false}
+                  overlapWithLink={false}
                   footer={
                     <ListingActions
                       listing={listing}

@@ -9,12 +9,11 @@ import { listingImageUrl } from "@/utils/listingPhotos";
 
 interface ListingCardProps {
   listing: Listing;
-  // Off where the card has its own buttons, since the stretched link would cover them
-  linked?: boolean;
+  overlapWithLink?: boolean;
   footer?: ReactNode;
 }
 
-function ListingCard({ listing, linked = true, footer }: ListingCardProps) {
+function ListingCard({ listing, overlapWithLink = true, footer }: ListingCardProps) {
   const rent = formatRent(listing) ?? content.rent_unavailable;
   const unitSummary = formatUnitSummary(listing);
   const address = formatAddress(listing);
@@ -32,7 +31,7 @@ function ListingCard({ listing, linked = true, footer }: ListingCardProps) {
         )
       }
       heading={
-        linked ? (
+        overlapWithLink ? (
           <Link
             className="listing-card__link"
             to={`/listings/${listing.uid}`}
