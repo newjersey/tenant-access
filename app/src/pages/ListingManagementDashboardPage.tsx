@@ -201,8 +201,7 @@ function ListingManagementDashboardPage() {
     void runListingAction(
       uid,
       () => setListingStatus(uid, status),
-      (updated) =>
-        updateListings((listings) => listings.map((l) => (l.uid === uid ? updated : l))),
+      (updated) => updateListings((listings) => listings.map((l) => (l.uid === uid ? updated : l))),
     );
   };
 
