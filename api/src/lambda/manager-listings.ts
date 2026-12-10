@@ -28,6 +28,13 @@ const OWNED_SQL = `
   ORDER BY created_at DESC, uid DESC
 `;
 
+const OWNED_ONE_SQL = `
+  SELECT
+    ${MANAGED_COLUMNS}
+  FROM listings
+  WHERE uid = $1 AND owner_resident_id = $2
+`;
+
 const CREATE_SQL = `
   INSERT INTO listings (
     uid, owner_resident_id, last_updated, shown_to_public,
@@ -113,6 +120,14 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
 
     if (!UID_PATTERN.test(uidParam)) return reply(404, NOT_FOUND);
     const uid = Number(uidParam);
+
+    if (event.httpMethod === "GET") {
+      const { rows } = await pool.query<ManagedListingRow>(OWNED_ONE_SQL, [
+        uid,
+        session.residentId,
+      ]);
+      return rows[0] ? reply(200, { success: true, listing: rows[0] }) : reply(404, NOT_FOUND);
+    }
 
     if (event.httpMethod === "DELETE") {
       const { rowCount } = await pool.query(DELETE_SQL, [uid, session.residentId]);

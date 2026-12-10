@@ -1,9 +1,11 @@
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { authUrl } from "@/clients/auth";
+import { authUrl, getSession } from "@/clients/auth";
 import {
   createListing,
+  getMyListing,
   IncompleteListingError,
+  ListingNotFoundError,
   type NewListing,
   updateListing,
 } from "@/clients/managerListings";
@@ -29,11 +31,32 @@ export const DUMMY_UNFINISHED_LISTING: NewListing = {
   description: null,
 };
 
+type Access = "checking" | "allowed" | "notFound" | "error";
+
+const signIn = () => window.location.assign(authUrl("/auth/login"));
+
 function ListingFormPage() {
   const navigate = useNavigate();
   const { uid } = useParams(); // only present when editing
   const text = uid ? content.edit : content.create;
+  const [access, setAccess] = useState<Access>("checking");
   const [status, setStatus] = useState<"idle" | "submitting" | "error" | "incomplete">("idle");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const signedIn = uid
+      ? getMyListing(Number(uid), controller.signal).then((listing) => listing !== null)
+      : getSession(controller.signal).then((session) => session.signedIn);
+
+    signedIn
+      .then((ok) => (ok ? setAccess("allowed") : signIn()))
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setAccess(error instanceof ListingNotFoundError ? "notFound" : "error");
+      });
+
+    return () => controller.abort();
+  }, [uid]);
 
   const save = async (listing: NewListing) => {
     setStatus("submitting");
@@ -42,7 +65,7 @@ function ListingFormPage() {
       if (saved) {
         void navigate("/listing-management-dashboard");
       } else {
-        window.location.assign(authUrl("/auth/login"));
+        signIn();
       }
     } catch (error) {
       setStatus(error instanceof IncompleteListingError ? "incomplete" : "error");
@@ -53,6 +76,17 @@ function ListingFormPage() {
     event.preventDefault();
     void save(DUMMY_LISTING);
   };
+
+  if (access !== "allowed") {
+    return (
+      <div className="grid-container padding-bottom-5">
+        <h1>{text.heading}</h1>
+        {access === "checking" && <p>{content.form.loading}</p>}
+        {access === "notFound" && <Alert type="error">{content.edit.notFound}</Alert>}
+        {access === "error" && <Alert type="error">{content.form.loadError}</Alert>}
+      </div>
+    );
+  }
 
   return (
     <div className="grid-container padding-bottom-5">

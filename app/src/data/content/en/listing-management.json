@@ -26,6 +26,10 @@
     "confirmDelete": "Delete this listing? This can't be undone.",
     "actionError": "We couldn't update that listing. Please try again."
   },
+  "form": {
+    "loading": "Loading...",
+    "loadError": "We couldn't load this page. Please try again later."
+  },
   "create": {
     "heading": "Create a listing",
     "placeholder": "Submitting creates an unpublished draft: a sample 2-bedroom, 1-bath listing at 1 Sample St, Trenton, NJ 08608, renting for $1,500 a month. Publish it from your listings. Or save an unfinished draft with only the name and address.",
@@ -36,6 +40,7 @@
   "edit": {
     "heading": "Edit listing",
     "placeholder": "Saving replaces this listing's details with the same sample values: the full set, or only the name and address.",
+    "notFound": "We couldn't find that listing among yours.",
     "incomplete": "Published listings need every required detail. Unpublish this listing first to save it unfinished.",
     "error": "We couldn't save your changes. Please try again later."
   }

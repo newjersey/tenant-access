@@ -137,7 +137,21 @@ describe("manager-listings handler", () => {
     expect(queryMock).not.toHaveBeenCalled();
   });
 
-  it.each(["PUT", "PATCH", "DELETE"])(
+  it("returns one of the manager's own listings", async () => {
+    const result = await call("GET", { uid: "100000000" });
+
+    expect(result.statusCode).toBe(200);
+    expect(result.json).toEqual({ success: true, listing: { uid: 100000000 } });
+    expect(queryValues()).toEqual([100000000, RESIDENT_ID]);
+  });
+
+  it("404s a GET for a listing the manager doesn't own", async () => {
+    queryMock.mockResolvedValue({ rows: [], rowCount: 0 });
+
+    expect((await call("GET", { uid: "100000000" })).statusCode).toBe(404);
+  });
+
+  it.each(["GET", "PUT", "PATCH", "DELETE"])(
     "404s a %s for a malformed uid without a query",
     async (method) => {
       const result = await call(method, { uid: "12abc", body: { status: "draft" } });

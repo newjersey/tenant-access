@@ -248,14 +248,19 @@ If the `session` Cookie contains a valid token, this creates a new listing assoc
 <details>
 <summary><code>/manager/listings/:uid</code></summary>
 
+If the `session` Cookie contains a valid token for the owner of the given `uid`...
+
+GET:
+Returns the listing. (Otherwise returns 404, same as if the `uid` was not valid at all).
+
 PUT:
-If the `session` Cookie contains a valid token for the owner of the given `uid`, this edits the listing.
+Updates the listing.
 
 PATCH:
-If the `session` Cookie contains a valid token for the owner of the given `uid`, this edits the listing.
+Updates the listing.
 
 DELETE:
-If the `session` Cookie contains a valid token for the owner of the given `uid`, this deletes the listing.
+Deletes the listing.
 </details>
 
 ### Frontend Hosting

@@ -37,6 +37,27 @@ export async function getMyListings(signal?: AbortSignal): Promise<ManagedListin
   return body.listings;
 }
 
+export class ListingNotFoundError extends Error {
+  constructor() {
+    super("Listing not found among the manager's own");
+  }
+}
+
+export async function getMyListing(
+  uid: number,
+  signal?: AbortSignal,
+): Promise<ManagedListing | null> {
+  const response = await fetch(managerListingUrl(uid), { credentials: "include", signal });
+  if (response.status === 401) return null;
+  if (response.status === 404) throw new ListingNotFoundError();
+  if (!response.ok) {
+    throw new Error(`Listing request failed with status ${response.status}`);
+  }
+
+  const body: { listing: ManagedListing } = await response.json();
+  return body.listing;
+}
+
 export async function createListing(listing: NewListing): Promise<ManagedListing | null> {
   const response = await fetch(MANAGER_LISTINGS_URL(), {
     method: "POST",
