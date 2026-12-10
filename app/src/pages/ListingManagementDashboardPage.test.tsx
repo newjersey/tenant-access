@@ -157,6 +157,24 @@ describe("ListingManagementDashboardPage", () => {
     expect(screen.getByRole("button", { name: /^Publish / })).toBeEnabled();
   });
 
+  it("explains the draft cap when unpublishing would pass it", async () => {
+    mockSequence(
+      {
+        ok: true,
+        status: 200,
+        json: async () => ({ listings: [{ ...draft, status: "published" }] }),
+      },
+      { ok: false, status: 409 },
+    );
+    renderAt();
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Unpublish / }));
+
+    expect(await screen.findByText(content.tooManyDrafts)).toBeInTheDocument();
+    expect(screen.queryByText(content.dashboard.actionError)).not.toBeInTheDocument();
+    expect(screen.getByText(content.dashboard.status.published)).toBeInTheDocument();
+  });
+
   it("says what an unfinished draft needs instead of offering to publish it", async () => {
     mockSequence({
       ok: true,

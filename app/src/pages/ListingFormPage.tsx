@@ -1,5 +1,5 @@
 import { type SubmitEvent, useEffect, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { authUrl, getSession } from "@/clients/auth";
 import {
   createListing,
@@ -7,6 +7,7 @@ import {
   IncompleteListingError,
   ListingNotFoundError,
   type NewListing,
+  TooManyDraftsError,
   updateListing,
 } from "@/clients/managerListings";
 import Alert from "@/components/Alert/Alert";
@@ -31,18 +32,30 @@ export const DUMMY_UNFINISHED_LISTING: NewListing = {
   description: null,
 };
 
+// The first and last steps of creating or editing; photos and the rest sit between
+export type ListingFormStep = "address" | "submit";
+
 type Access = "checking" | "allowed" | "notFound" | "error";
+type Status = "idle" | "submitting" | "error" | "incomplete" | "tooManyDrafts";
+
+const DASHBOARD = "/listing-management-dashboard";
 
 const signIn = (returnTo: string) =>
   window.location.assign(authUrl(`/auth/login?returnTo=${encodeURIComponent(returnTo)}`));
 
-function ListingFormPage() {
+const failureStatus = (error: unknown): Status => {
+  if (error instanceof IncompleteListingError) return "incomplete";
+  if (error instanceof TooManyDraftsError) return "tooManyDrafts";
+  return "error";
+};
+
+function ListingFormPage({ step }: { step: ListingFormStep }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { uid } = useParams(); // only present when editing
-  const text = uid ? content.edit : content.create;
+  const { uid } = useParams(); // absent only when creating
+  const text = step === "submit" ? content.submit : uid ? content.edit : content.create;
   const [access, setAccess] = useState<Access>("checking");
-  const [status, setStatus] = useState<"idle" | "submitting" | "error" | "incomplete">("idle");
+  const [status, setStatus] = useState<Status>("idle");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -60,17 +73,16 @@ function ListingFormPage() {
     return () => controller.abort();
   }, [uid, pathname]);
 
+  // Creating saves only the address, so photos have a draft to attach to.
+  // Everything else waits for the submit step.
   const save = async (listing: NewListing) => {
     setStatus("submitting");
     try {
       const saved = uid ? await updateListing(Number(uid), listing) : await createListing(listing);
-      if (saved) {
-        void navigate(`/listing-management-dashboard/${saved.uid}/photos`);
-      } else {
-        signIn(pathname);
-      }
+      if (!saved) return signIn(pathname);
+      void navigate(uid ? DASHBOARD : `${DASHBOARD}/${saved.uid}/photos`);
     } catch (error) {
-      setStatus(error instanceof IncompleteListingError ? "incomplete" : "error");
+      setStatus(failureStatus(error));
     }
   };
 
@@ -90,29 +102,58 @@ function ListingFormPage() {
     );
   }
 
+  const submitting = status === "submitting";
+
   return (
     <div className="grid-container padding-bottom-5">
       <h1>{text.heading}</h1>
       <p>{text.placeholder}</p>
-      <form onSubmit={submit}>
-        {status === "error" && <Alert type="error">{text.error}</Alert>}
-        {status === "incomplete" && <Alert type="error">{content.edit.incomplete}</Alert>}
+      {status === "error" && (
+        <Alert type="error">
+          {step === "submit" ? content.submit.error : content.create.error}
+        </Alert>
+      )}
+      {status === "incomplete" && <Alert type="error">{content.submit.incomplete}</Alert>}
+      {status === "tooManyDrafts" && <Alert type="error">{content.tooManyDrafts}</Alert>}
+
+      {step === "address" && !uid && (
         <button
           className="usa-button margin-top-2"
-          type="submit"
-          disabled={status === "submitting"}
+          type="button"
+          disabled={submitting}
+          onClick={() => void save(DUMMY_UNFINISHED_LISTING)}
         >
           {content.create.submit}
         </button>
-        <button
-          className="usa-button usa-button--outline margin-top-2"
-          type="button"
-          disabled={status === "submitting"}
-          onClick={() => void save(DUMMY_UNFINISHED_LISTING)}
-        >
-          {content.create.submitUnfinished}
-        </button>
-      </form>
+      )}
+
+      {step === "address" && uid && (
+        <Link className="usa-button margin-top-2" to={`${DASHBOARD}/${uid}/photos`}>
+          {content.edit.continue}
+        </Link>
+      )}
+
+      {step === "submit" && (
+        <form onSubmit={submit}>
+          <button className="usa-button margin-top-2" type="submit" disabled={submitting}>
+            {content.submit.save}
+          </button>
+          <button
+            className="usa-button usa-button--outline margin-top-2"
+            type="button"
+            disabled={submitting}
+            onClick={() => void save(DUMMY_UNFINISHED_LISTING)}
+          >
+            {content.submit.saveUnfinished}
+          </button>
+          <Link
+            className="usa-button usa-button--unstyled margin-top-2"
+            to={`${DASHBOARD}/${uid}/photos`}
+          >
+            {content.submit.back}
+          </Link>
+        </form>
+      )}
     </div>
   );
 }

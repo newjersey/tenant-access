@@ -172,7 +172,10 @@ function ListingPhotosPage() {
         ))}
       </ul>
 
-      <Link className="usa-button width-full margin-top-4" to="/listing-management-dashboard">
+      <Link
+        className="usa-button width-full margin-top-4"
+        to={`/listing-management-dashboard/${uid}/submit`}
+      >
         {text.continue}
       </Link>
       <Link

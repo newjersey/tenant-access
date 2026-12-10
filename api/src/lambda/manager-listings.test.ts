@@ -7,7 +7,12 @@ const { findSessionMock, queryMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("./property-manager-sessions.js", () => ({ findSession: findSessionMock }));
-vi.mock("./db.js", () => ({ getPool: async () => ({ query: queryMock }) }));
+vi.mock("./db.js", () => ({
+  getPool: async () => ({
+    query: queryMock,
+    connect: async () => ({ query: queryMock, release: () => {} }),
+  }),
+}));
 
 const ORIGIN = "https://app.example.gov";
 const RESIDENT_ID = "resident-1";
@@ -46,6 +51,14 @@ const call = async (
 
 const queryValues = () => queryMock.mock.calls[0][1] as unknown[];
 
+const valuesFor = (fragment: string) =>
+  queryMock.mock.calls.find(([sql]) => String(sql).includes(fragment))?.[1] as unknown[];
+
+const mockDraftCount = (drafts: number, others: unknown = { rows: [{ uid: 100000000 }] }) =>
+  queryMock.mockImplementation(async (sql: string) =>
+    sql.includes("count(*)") ? { rows: [{ count: drafts }] } : others,
+  );
+
 describe("manager-listings handler", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -74,14 +87,35 @@ describe("manager-listings handler", () => {
   });
 
   it("creates a listing owned by the session", async () => {
+    mockDraftCount(99);
+
     const result = await call("POST", {
       body: { ...NEW_LISTING, ownerResidentId: "someone-else" },
     });
 
     expect(result.statusCode).toBe(201);
     expect(result.json).toEqual({ success: true, listing: { uid: 100000000 } });
-    expect(queryValues()[0]).toBe(RESIDENT_ID);
-    expect(queryValues()).not.toContain("someone-else");
+    expect(valuesFor("INSERT")[0]).toBe(RESIDENT_ID);
+    expect(valuesFor("INSERT")).not.toContain("someone-else");
+  });
+
+  it("409s a create once the manager has 100 drafts, without inserting", async () => {
+    mockDraftCount(100);
+
+    const result = await call("POST", { body: NEW_LISTING });
+
+    expect(result.statusCode).toBe(409);
+    expect(result.json).toMatchObject({ success: false, maxDrafts: 100 });
+    expect(valuesFor("INSERT")).toBeUndefined();
+  });
+
+  it("409s an unpublish once the manager has 100 other drafts", async () => {
+    mockDraftCount(100);
+
+    const result = await call("PATCH", { uid: "100000000", body: { status: "draft" } });
+
+    expect(result.statusCode).toBe(409);
+    expect(valuesFor("SET shown_to_public")).toBeUndefined();
   });
 
   it.each([
@@ -164,6 +198,7 @@ describe("manager-listings handler", () => {
   it("404s a PATCH or DELETE that matches none of the manager's listings", async () => {
     queryMock.mockResolvedValue({ rows: [], rowCount: 0 });
 
+    mockDraftCount(0, { rows: [], rowCount: 0 });
     expect((await call("PATCH", { uid: "100000000", body: { status: "draft" } })).statusCode).toBe(
       404,
     );

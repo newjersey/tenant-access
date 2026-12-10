@@ -2,6 +2,7 @@
   "heading": "Listing management",
   "signinFailedHeader": "Sign-in didn't finish",
   "signinFailed": "We couldn't sign you in. Make sure your email address is verified with your NJ account, then try again.",
+  "tooManyDrafts": "You have 100 unpublished listings, the most allowed. Publish or delete one to make room.",
   "dashboard": {
     "heading": "Your listings",
     "createNew": "Create New",
@@ -32,17 +33,24 @@
   },
   "create": {
     "heading": "Create a listing",
-    "placeholder": "Submitting creates an unpublished draft: a sample 2-bedroom, 1-bath listing at 1 Sample St, Trenton, NJ 08608, renting for $1,500 a month. Publish it from your listings. Or save an unfinished draft with only the name and address.",
-    "submit": "Submit",
-    "submitUnfinished": "Save unfinished draft",
+    "placeholder": "Creating saves an unpublished draft with only a sample name and address (Sample Listing, 1 Sample St, Trenton, NJ 08608), so photos have somewhere to go in the next step.",
+    "submit": "Create new listing",
     "error": "We couldn't create your listing. Please try again later."
   },
   "edit": {
     "heading": "Edit listing",
-    "placeholder": "Saving replaces this listing's details with the same sample values: the full set, or only the name and address.",
-    "notFound": "We couldn't find that listing among yours.",
+    "placeholder": "The name and address fields will go here. Nothing on this step is saved yet.",
+    "continue": "Continue",
+    "notFound": "We couldn't find that listing among yours."
+  },
+  "submit": {
+    "heading": "Finish your listing",
+    "placeholder": "Submitting fills in sample details: 2 bedrooms, 1 bath, renting for $1,500 a month. Publish it from your listings. Or save an unfinished draft, which keeps only the name and address.",
+    "save": "Submit",
+    "saveUnfinished": "Save unfinished draft",
+    "back": "Back",
     "incomplete": "Published listings need every required detail. Unpublish this listing first to save it unfinished.",
-    "error": "We couldn't save your changes. Please try again later."
+    "error": "We couldn't save your listing. Please try again later."
   },
   "photos": {
     "heading": "Upload photos",

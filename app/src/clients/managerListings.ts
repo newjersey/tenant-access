@@ -58,6 +58,12 @@ export async function getMyListing(
   return body.listing;
 }
 
+export class TooManyDraftsError extends Error {
+  constructor() {
+    super("Manager already has the most unpublished listings allowed");
+  }
+}
+
 export async function createListing(listing: NewListing): Promise<ManagedListing | null> {
   const response = await fetch(MANAGER_LISTINGS_URL(), {
     method: "POST",
@@ -65,6 +71,7 @@ export async function createListing(listing: NewListing): Promise<ManagedListing
     headers: JSON_HEADERS,
     body: JSON.stringify(listing),
   });
+  if (response.status === 409) throw new TooManyDraftsError();
   if (response.status === 401) return null;
   if (!response.ok) {
     throw new Error(`Create listing failed with status ${response.status}`);
@@ -85,6 +92,7 @@ export async function setListingStatus(
     body: JSON.stringify({ status }),
   });
   if (response.status === 401) return null;
+  if (response.status === 409 && status === "draft") throw new TooManyDraftsError();
   if (!response.ok) {
     throw new Error(`Update listing failed with status ${response.status}`);
   }

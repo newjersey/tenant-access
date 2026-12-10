@@ -43,15 +43,19 @@ const router = createBrowserRouter([
       },
       {
         path: "listing-management-dashboard/new",
-        element: <ListingFormPage />,
+        element: <ListingFormPage step="address" />,
       },
       {
         path: "listing-management-dashboard/:uid/edit",
-        element: <ListingFormPage />,
+        element: <ListingFormPage step="address" />,
       },
       {
         path: "listing-management-dashboard/:uid/photos",
         element: <ListingPhotosPage />,
+      },
+      {
+        path: "listing-management-dashboard/:uid/submit",
+        element: <ListingFormPage step="submit" />,
       },
       {
         path: "*",
