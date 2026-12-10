@@ -198,8 +198,8 @@ describe("auth handlers", () => {
       "code_verifier=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
       "state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
       "nonce=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
-      "session=token-1; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600",
       "return_to=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+      "session=token-1; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600",
     ]);
   });
 
