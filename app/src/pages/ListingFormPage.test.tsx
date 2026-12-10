@@ -29,7 +29,7 @@ const renderPage = () => {
   const router = createMemoryRouter(
     [
       { path: "/listing-management-dashboard/new", element: <ListingFormPage /> },
-      { path: "/listing-management-dashboard", element: <p>dashboard</p> },
+      { path: "/listing-management-dashboard/:uid/photos", element: <p>photos</p> },
     ],
     { initialEntries: ["/listing-management-dashboard/new"] },
   );
@@ -41,7 +41,7 @@ const renderEdit = () => {
   const router = createMemoryRouter(
     [
       { path: "/listing-management-dashboard/:uid/edit", element: <ListingFormPage /> },
-      { path: "/listing-management-dashboard", element: <p>dashboard</p> },
+      { path: "/listing-management-dashboard/:uid/photos", element: <p>photos</p> },
     ],
     { initialEntries: ["/listing-management-dashboard/100000000/edit"] },
   );
@@ -105,7 +105,7 @@ describe("ListingFormPage", () => {
     expect(screen.queryByRole("button", { name: content.create.submit })).not.toBeInTheDocument();
   });
 
-  it("submits the placeholder listing and returns to the dashboard", async () => {
+  it("submits the placeholder listing and moves on to photos", async () => {
     mockFetch(SIGNED_IN, {
       ok: true,
       status: 201,
@@ -115,8 +115,8 @@ describe("ListingFormPage", () => {
 
     await submit();
 
-    expect(await screen.findByText("dashboard")).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/listing-management-dashboard");
+    expect(await screen.findByText("photos")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/listing-management-dashboard/100000000/photos");
     expect(fetch).toHaveBeenCalledWith("/manager/listings", {
       method: "POST",
       credentials: "include",
@@ -151,7 +151,7 @@ describe("ListingFormPage", () => {
     expect(screen.getByRole("heading", { name: content.edit.heading })).toBeInTheDocument();
     await saveUnfinished();
 
-    expect(await screen.findByText("dashboard")).toBeInTheDocument();
+    expect(await screen.findByText("photos")).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith("/manager/listings/100000000", {
       method: "PUT",
       credentials: "include",

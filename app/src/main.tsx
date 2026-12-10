@@ -11,6 +11,7 @@ import ListingDetailPage from "@/pages/ListingDetailPage";
 import ListingFormPage from "@/pages/ListingFormPage";
 import ListingManagementDashboardPage from "@/pages/ListingManagementDashboardPage";
 import ListingManagementPage from "@/pages/ListingManagementPage";
+import ListingPhotosPage from "@/pages/ListingPhotosPage";
 import SearchResultsPage from "@/pages/SearchResultsPage";
 import NotFoundPage from "./pages/NotFoundPage";
 
@@ -47,6 +48,10 @@ const router = createBrowserRouter([
       {
         path: "listing-management-dashboard/:uid/edit",
         element: <ListingFormPage />,
+      },
+      {
+        path: "listing-management-dashboard/:uid/photos",
+        element: <ListingPhotosPage />,
       },
       {
         path: "*",

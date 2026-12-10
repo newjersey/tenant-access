@@ -65,7 +65,7 @@ function ListingFormPage() {
     try {
       const saved = uid ? await updateListing(Number(uid), listing) : await createListing(listing);
       if (saved) {
-        void navigate("/listing-management-dashboard");
+        void navigate(`/listing-management-dashboard/${saved.uid}/photos`);
       } else {
         signIn(pathname);
       }
