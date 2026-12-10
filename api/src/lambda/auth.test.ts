@@ -94,9 +94,10 @@ const invokedRequests = () =>
     Payload: JSON.parse(command.input.Payload),
   }));
 
-const signIn = async (claims: Record<string, unknown> | undefined) => {
+const signIn = async (claims: Record<string, unknown> | undefined, returnTo?: string) => {
   oidc.authorizationCodeGrant.mockResolvedValue({ claims: () => claims });
-  const cookies = loginCookies(await auth.login());
+  const query: Record<string, string> = returnTo === undefined ? {} : { returnTo };
+  const cookies = loginCookies(await auth.login(makeEvent(undefined, query)));
   return auth.callback(makeEvent(cookies, { code: "abc", state: "state" }));
 };
 
@@ -139,6 +140,7 @@ describe("auth handlers", () => {
       "code_verifier=verifier; Path=/; HttpOnly; SameSite=Lax; Max-Age=600",
       "state=state; Path=/; HttpOnly; SameSite=Lax; Max-Age=600",
       "nonce=nonce; Path=/; HttpOnly; SameSite=Lax; Max-Age=600",
+      "return_to=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
     ]);
   });
 
@@ -196,8 +198,31 @@ describe("auth handlers", () => {
       "code_verifier=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
       "state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
       "nonce=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+      "return_to=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
       "session=token-1; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600",
     ]);
+  });
+
+  it("returns to the manager page that sent them to sign in", async () => {
+    const result = await signIn(VERIFIED_CLAIMS, "/listing-management-dashboard/100000000/edit/");
+
+    expect(result.headers?.Location).toBe(
+      "http://localhost:5173/listing-management-dashboard/100000000/edit/",
+    );
+  });
+
+  it.each([
+    "//evil.example",
+    "/\\evil.example",
+    "https://evil.example/listing-management-dashboard",
+    "/listing-management-dashboard/../search",
+    "/listing-management-dashboard?next=//evil.example",
+    "/listing-management-dashboardx",
+    "/search",
+  ])("ignores a returnTo of %s and lands on the dashboard", async (returnTo) => {
+    const result = await signIn(VERIFIED_CLAIMS, returnTo);
+
+    expect(result.headers?.Location).toBe("http://localhost:5173/listing-management-dashboard");
   });
 
   it("follows ProfileNJ's expiration", async () => {

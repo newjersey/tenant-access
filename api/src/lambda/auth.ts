@@ -10,6 +10,12 @@ const SCOPE = "openid email phone";
 // ProfileNJ's stable key for a resident; its docs say to use this rather than sub
 const RESIDENT_ID_CLAIM = "https://profile.nj.gov/claims/resident_id";
 const LOGIN_SECONDS = 10 * 60;
+const DEFAULT_LANDING = "/listing-management-dashboard";
+const RETURN_TO_COOKIE = "return_to";
+const RETURN_TO_PATTERN = /^\/listing-management-dashboard(\/[\w-]+)*\/?$/;
+
+const safeReturnTo = (path: string | undefined): string | undefined =>
+  path && RETURN_TO_PATTERN.test(path) ? path : undefined;
 
 export interface SessionStore {
   start(claims: ResidentClaims, expiresAt: Date): Promise<string>;
@@ -108,7 +114,7 @@ const redirect = (location: string, cookies: string[]): APIGatewayProxyResult =>
   body: "",
 });
 
-export const login = async (): Promise<APIGatewayProxyResult> => {
+export const login = async (event?: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
   const oidc = await getConfig();
   const codeVerifier = client.randomPKCECodeVerifier();
   const state = client.randomState();
@@ -121,19 +127,23 @@ export const login = async (): Promise<APIGatewayProxyResult> => {
     state,
     nonce,
   });
+  const returnTo = safeReturnTo(event?.queryStringParameters?.returnTo);
   // Persist these for verification in the callback
   return redirect(authorizationUrl.href, [
     cookie("code_verifier", codeVerifier, LOGIN_SECONDS),
     cookie("state", state, LOGIN_SECONDS),
     cookie("nonce", nonce, LOGIN_SECONDS),
+    returnTo ? cookie(RETURN_TO_COOKIE, returnTo, LOGIN_SECONDS) : cookie(RETURN_TO_COOKIE, "", 0),
   ]);
 };
 
 export const callback = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
   const appUrl = requireEnv("APP_URL");
-  const landing = `${appUrl}/listing-management-dashboard`;
+  const landing = `${appUrl}${safeReturnTo(readCookie(event, RETURN_TO_COOKIE)) ?? DEFAULT_LANDING}`;
   const failed = `${appUrl}/listing-management?signin=failed`;
-  const clearLogin = ["code_verifier", "state", "nonce"].map((name) => cookie(name, "", 0));
+  const clearLogin = ["code_verifier", "state", "nonce", RETURN_TO_COOKIE].map((name) =>
+    cookie(name, "", 0),
+  );
   const codeVerifier = readCookie(event, "code_verifier");
   const state = readCookie(event, "state");
   const nonce = readCookie(event, "nonce");
