@@ -7,6 +7,9 @@ import ListingFormPage, { DUMMY_LISTING, DUMMY_UNFINISHED_LISTING } from "./List
 
 const assign = vi.fn();
 
+const SIGN_IN_FROM_NEW = "/auth/login?returnTo=%2Flisting-management-dashboard%2Fnew";
+const SIGN_IN_FROM_EDIT = "/auth/login?returnTo=%2Flisting-management-dashboard%2F100000000%2Fedit";
+
 const SIGNED_IN = {
   ok: true,
   status: 200,
@@ -65,7 +68,7 @@ describe("ListingFormPage", () => {
     mockFetch(SIGNED_OUT);
     renderPage();
 
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/auth/login"));
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(SIGN_IN_FROM_NEW));
     expect(fetch).toHaveBeenCalledWith(
       "/auth/session",
       expect.objectContaining({ credentials: "include" }),
@@ -77,7 +80,7 @@ describe("ListingFormPage", () => {
     mockFetch({ ok: false, status: 401 });
     renderEdit();
 
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/auth/login"));
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(SIGN_IN_FROM_EDIT));
     expect(fetch).toHaveBeenCalledWith(
       "/manager/listings/100000000",
       expect.objectContaining({ credentials: "include" }),
@@ -128,7 +131,7 @@ describe("ListingFormPage", () => {
 
     await submit();
 
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/auth/login"));
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(SIGN_IN_FROM_NEW));
   });
 
   it("shows an error and lets them retry when creating fails", async () => {

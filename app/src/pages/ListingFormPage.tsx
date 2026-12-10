@@ -1,5 +1,5 @@
 import { type SubmitEvent, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { authUrl, getSession } from "@/clients/auth";
 import {
   createListing,
@@ -33,10 +33,12 @@ export const DUMMY_UNFINISHED_LISTING: NewListing = {
 
 type Access = "checking" | "allowed" | "notFound" | "error";
 
-const signIn = () => window.location.assign(authUrl("/auth/login"));
+const signIn = (returnTo: string) =>
+  window.location.assign(authUrl(`/auth/login?returnTo=${encodeURIComponent(returnTo)}`));
 
 function ListingFormPage() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { uid } = useParams(); // only present when editing
   const text = uid ? content.edit : content.create;
   const [access, setAccess] = useState<Access>("checking");
@@ -49,14 +51,14 @@ function ListingFormPage() {
       : getSession(controller.signal).then((session) => session.signedIn);
 
     signedIn
-      .then((ok) => (ok ? setAccess("allowed") : signIn()))
+      .then((ok) => (ok ? setAccess("allowed") : signIn(pathname)))
       .catch((error) => {
         if (controller.signal.aborted) return;
         setAccess(error instanceof ListingNotFoundError ? "notFound" : "error");
       });
 
     return () => controller.abort();
-  }, [uid]);
+  }, [uid, pathname]);
 
   const save = async (listing: NewListing) => {
     setStatus("submitting");
@@ -65,7 +67,7 @@ function ListingFormPage() {
       if (saved) {
         void navigate("/listing-management-dashboard");
       } else {
-        signIn();
+        signIn(pathname);
       }
     } catch (error) {
       setStatus(error instanceof IncompleteListingError ? "incomplete" : "error");
