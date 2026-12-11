@@ -31,23 +31,30 @@
     "loading": "Loading...",
     "loadError": "We couldn't load this page. Please try again later."
   },
+  "address": {
+    "intro": "This step saves:",
+    "fields": {
+      "name": "Name",
+      "address": "Street address",
+      "city": "City",
+      "zipCode": "ZIP code"
+    },
+    "save": "Save and continue"
+  },
   "create": {
     "heading": "Create a listing",
-    "placeholder": "Creating saves an unpublished draft with only a sample name and address (Sample Listing, 1 Sample St, Trenton, NJ 08608), so photos have somewhere to go in the next step.",
-    "submit": "Create new listing",
     "error": "We couldn't create your listing. Please try again later."
   },
   "edit": {
     "heading": "Edit listing",
-    "placeholder": "The name and address fields will go here. Nothing on this step is saved yet.",
-    "continue": "Continue",
-    "notFound": "We couldn't find that listing among yours."
+    "notFound": "We couldn't find that listing among yours.",
+    "error": "We couldn't save your changes. Please try again later."
   },
   "submit": {
     "heading": "Finish your listing",
-    "placeholder": "Submitting fills in sample details: 2 bedrooms, 1 bath, renting for $1,500 a month. Publish it from your listings. Or save an unfinished draft, which keeps only the name and address.",
+    "placeholder": "Submitting fills in sample details: 2 bedrooms, 1 bath, renting for $1,500 a month. Publish it from your listings. Or save it as a draft just as it is.",
     "save": "Submit",
-    "saveUnfinished": "Save unfinished draft",
+    "saveDraft": "Save as draft",
     "back": "Back",
     "incomplete": "Published listings need every required detail. Unpublish this listing first to save it unfinished.",
     "error": "We couldn't save your listing. Please try again later."
