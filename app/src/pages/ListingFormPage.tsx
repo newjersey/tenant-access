@@ -13,6 +13,7 @@ import {
 } from "@/clients/managerListings";
 import Alert from "@/components/Alert/Alert";
 import content from "@/data/content/en/listing-management.json";
+import { LISTING_DASHBOARD, type ListingStep, nextPath, previousPath } from "@/utils/listingSteps";
 
 // Placeholders until each step has real inputs
 export const SAMPLE_ADDRESS = {
@@ -31,13 +32,11 @@ export const SAMPLE_DETAILS = {
 
 const NO_DETAILS = { rent: null, bedrooms: null, bathrooms: null, description: null };
 
-// The first and last steps of creating or editing; photos and the rest sit between
-export type ListingFormStep = "address" | "submit";
+type FormStep = Extract<ListingStep, "address" | "submit">;
 
 type Access = "checking" | "allowed" | "notFound" | "error";
 type Status = "idle" | "submitting" | "error" | "incomplete" | "tooManyDrafts";
 
-const DASHBOARD = "/listing-management-dashboard";
 const ADDRESS_FIELDS = ["name", "address", "city", "zipCode"] as const;
 
 const signIn = (returnTo: string) =>
@@ -62,7 +61,7 @@ const savedFields = (listing: ManagedListing): NewListing => ({
   description: listing.description,
 });
 
-function ListingFormPage({ step }: { step: ListingFormStep }) {
+function ListingFormPage({ step }: { step: FormStep }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { uid } = useParams(); // absent only when creating
@@ -90,27 +89,23 @@ function ListingFormPage({ step }: { step: ListingFormStep }) {
     return () => controller.abort();
   }, [uid, pathname]);
 
-  const save = async (fields: NewListing, next: (saved: ManagedListing) => string) => {
+  const save = async (fields: NewListing) => {
     setStatus("submitting");
     try {
       const saved = uid ? await updateListing(Number(uid), fields) : await createListing(fields);
       if (!saved) return signIn(pathname);
-      void navigate(next(saved));
+      void navigate(nextPath(saved.uid, step));
     } catch (error) {
       setStatus(failureStatus(error));
     }
   };
 
-  // No address inputs yet: creating saves the sample, editing re-saves what's there
-  const saveAddress = () =>
-    save(
-      listing ? savedFields(listing) : { ...SAMPLE_ADDRESS, ...NO_DETAILS },
-      (saved) => `${DASHBOARD}/${saved.uid}/photos`,
-    );
+const saveAddress = () =>
+    save(listing ? savedFields(listing) : { ...SAMPLE_ADDRESS, ...NO_DETAILS });
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (listing) void save({ ...savedFields(listing), ...SAMPLE_DETAILS }, () => DASHBOARD);
+    if (listing) void save({ ...savedFields(listing), ...SAMPLE_DETAILS });
   };
 
   if (access !== "allowed") {
@@ -156,18 +151,17 @@ function ListingFormPage({ step }: { step: ListingFormStep }) {
         </>
       )}
 
-      {step === "submit" && (
+      {step === "submit" && listing && (
         <form onSubmit={submit}>
           <button className="usa-button margin-top-2" type="submit" disabled={submitting}>
             {content.submit.save}
           </button>
-          {/* Every earlier step already saved its part, so there's nothing left to send */}
-          <Link className="usa-button usa-button--outline margin-top-2" to={DASHBOARD}>
+          <Link className="usa-button usa-button--outline margin-top-2" to={LISTING_DASHBOARD}>
             {content.submit.saveDraft}
           </Link>
           <Link
             className="usa-button usa-button--unstyled margin-top-2"
-            to={`${DASHBOARD}/${uid}/photos`}
+            to={previousPath(listing.uid, step)}
           >
             {content.submit.back}
           </Link>

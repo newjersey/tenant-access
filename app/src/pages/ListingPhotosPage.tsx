@@ -14,6 +14,7 @@ import { getMyListing, ListingNotFoundError } from "@/clients/managerListings";
 import Alert from "@/components/Alert/Alert";
 import content from "@/data/content/en/listing-management.json";
 import { photoUrl } from "@/utils/listingPhotos";
+import { nextPath, previousPath } from "@/utils/listingSteps";
 import "@/pages/ListingPhotosPage.css";
 
 const text = content.photos;
@@ -172,15 +173,12 @@ function ListingPhotosPage() {
         </ul>
       </div>
 
-      <Link
-        className="usa-button width-full margin-top-4"
-        to={`/listing-management-dashboard/${uid}/submit`}
-      >
+      <Link className="usa-button width-full margin-top-4" to={nextPath(uid, "photos")}>
         {text.continue}
       </Link>
       <Link
         className="usa-button usa-button--outline width-full margin-top-2"
-        to={`/listing-management-dashboard/${uid}/edit`}
+        to={previousPath(uid, "photos")}
       >
         {text.back}
       </Link>

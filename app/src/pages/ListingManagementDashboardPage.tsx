@@ -13,6 +13,7 @@ import Alert from "@/components/Alert/Alert";
 import ListingCard from "@/components/ListingCard/ListingCard";
 import content from "@/data/content/en/listing-management.json";
 import { formatAddress } from "@/utils/formatListing";
+import { LISTING_STEPS, NEW_LISTING_PATH, stepPath } from "@/utils/listingSteps";
 
 type State =
   | { status: "loading" }
@@ -70,7 +71,7 @@ function ListingActions({
         <li className="usa-button-group__item">
           <Link
             className="usa-button usa-button--outline"
-            to={`/listing-management-dashboard/${listing.uid}/edit`}
+            to={stepPath(listing.uid, LISTING_STEPS[0])}
             aria-label={`${content.dashboard.edit} ${address}`}
           >
             {content.dashboard.edit}
@@ -118,7 +119,7 @@ function DashboardBody({
     case "ready":
       return (
         <>
-          <Link className="usa-button" to="/listing-management-dashboard/new">
+          <Link className="usa-button" to={NEW_LISTING_PATH}>
             {content.dashboard.createNew}
           </Link>
           {state.listings.length === 0 ? (
