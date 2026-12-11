@@ -7,7 +7,11 @@ export function photoUrl(key: string): string {
 }
 
 // fallback to legacy -- remove after full migration
-export function listingImageUrl({ photoKeys, imageUrl }: PhotoFields): string | null {
-  const primary = photoKeys?.[0];
-  return primary ? photoUrl(primary) : imageUrl;
+export function listingImageUrls({ photoKeys, imageUrl }: PhotoFields): string[] {
+  if (photoKeys?.length) return photoKeys.map(photoUrl);
+  return imageUrl ? [imageUrl] : [];
+}
+
+export function listingImageUrl(listing: PhotoFields): string | null {
+  return listingImageUrls(listing)[0] ?? null;
 }
