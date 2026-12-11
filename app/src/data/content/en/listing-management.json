@@ -2,6 +2,7 @@
   "heading": "Listing management",
   "signinFailedHeader": "Sign-in didn't finish",
   "signinFailed": "We couldn't sign you in. Make sure your email address is verified with your NJ account, then try again.",
+  "tooManyDrafts": "You have 100 unpublished listings, the most allowed. Publish or delete one to make room.",
   "dashboard": {
     "heading": "Your listings",
     "createNew": "Create New",
@@ -30,18 +31,52 @@
     "loading": "Loading...",
     "loadError": "We couldn't load this page. Please try again later."
   },
+  "address": {
+    "intro": "This step saves:",
+    "fields": {
+      "name": "Name",
+      "address": "Street address",
+      "city": "City",
+      "zipCode": "ZIP code"
+    },
+    "save": "Save and continue"
+  },
   "create": {
     "heading": "Create a listing",
-    "placeholder": "Submitting creates an unpublished draft: a sample 2-bedroom, 1-bath listing at 1 Sample St, Trenton, NJ 08608, renting for $1,500 a month. Publish it from your listings. Or save an unfinished draft with only the name and address.",
-    "submit": "Submit",
-    "submitUnfinished": "Save unfinished draft",
     "error": "We couldn't create your listing. Please try again later."
   },
   "edit": {
     "heading": "Edit listing",
-    "placeholder": "Saving replaces this listing's details with the same sample values: the full set, or only the name and address.",
     "notFound": "We couldn't find that listing among yours.",
-    "incomplete": "Published listings need every required detail. Unpublish this listing first to save it unfinished.",
     "error": "We couldn't save your changes. Please try again later."
+  },
+  "submit": {
+    "heading": "Finish your listing",
+    "placeholder": "Submitting fills in sample details: 2 bedrooms, 1 bath, renting for $1,500 a month. Publish it from your listings. Or save it as a draft just as it is.",
+    "save": "Submit",
+    "saveDraft": "Save as draft",
+    "back": "Back",
+    "incomplete": "Published listings need every required detail. Unpublish this listing first to save it unfinished.",
+    "error": "We couldn't save your listing. Please try again later."
+  },
+  "photos": {
+    "heading": "Upload photos",
+    "tip": "Units with interior photos receive more traffic.",
+    "dropzone": "Drag files here or",
+    "chooseFromFolder": "choose from folder",
+    "limits": "JPEG, PNG, or WebP, up to 4 MB each. Up to 20 photos per listing.",
+    "working": "Saving your photos…",
+    "rejected": {
+      "tooLarge": "{name} is larger than 4 MB.",
+      "wrongType": "{name} isn't a JPEG, PNG, or WebP image.",
+      "tooMany": "{name} wasn't added: listings can have up to 20 photos."
+    },
+    "uploadError": "We couldn't upload {name}. Please try again.",
+    "removeError": "We couldn't remove that photo. Please try again.",
+    "photoAlt": "Listing photo {n}",
+    "remove": "Remove",
+    "removeLabel": "Remove photo {n}",
+    "continue": "Continue",
+    "back": "Back"
   }
 }

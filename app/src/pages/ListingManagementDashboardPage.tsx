@@ -7,11 +7,13 @@ import {
   type ListingStatus,
   type ManagedListing,
   setListingStatus,
+  TooManyDraftsError,
 } from "@/clients/managerListings";
 import Alert from "@/components/Alert/Alert";
 import ListingCard from "@/components/ListingCard/ListingCard";
 import content from "@/data/content/en/listing-management.json";
 import { formatAddress } from "@/utils/formatListing";
+import { LISTING_STEPS, NEW_LISTING_PATH, stepPath } from "@/utils/listingSteps";
 
 type State =
   | { status: "loading" }
@@ -69,7 +71,7 @@ function ListingActions({
         <li className="usa-button-group__item">
           <Link
             className="usa-button usa-button--outline"
-            to={`/listing-management-dashboard/${listing.uid}/edit`}
+            to={stepPath(listing.uid, LISTING_STEPS[0])}
             aria-label={`${content.dashboard.edit} ${address}`}
           >
             {content.dashboard.edit}
@@ -117,7 +119,7 @@ function DashboardBody({
     case "ready":
       return (
         <>
-          <Link className="usa-button" to="/listing-management-dashboard/new">
+          <Link className="usa-button" to={NEW_LISTING_PATH}>
             {content.dashboard.createNew}
           </Link>
           {state.listings.length === 0 ? (
@@ -147,8 +149,8 @@ function DashboardBody({
 
 function ListingManagementDashboardPage() {
   const [state, setState] = useState<State>({ status: "loading" });
+  const [actionError, setActionError] = useState<string | null>(null);
   const [busyUid, setBusyUid] = useState<number | null>(null);
-  const [actionFailed, setActionFailed] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -180,8 +182,8 @@ function ListingManagementDashboardPage() {
     request: () => Promise<T | null | false>,
     onSuccess: (result: T) => void,
   ) => {
+    setActionError(null);
     setBusyUid(uid);
-    setActionFailed(false);
     try {
       const result = await request();
       if (result === null || result === false) {
@@ -190,8 +192,10 @@ function ListingManagementDashboardPage() {
       } else {
         onSuccess(result);
       }
-    } catch {
-      setActionFailed(true);
+    } catch (error) {
+      setActionError(
+        error instanceof TooManyDraftsError ? content.tooManyDrafts : content.dashboard.actionError,
+      );
     } finally {
       setBusyUid(null);
     }
@@ -217,7 +221,7 @@ function ListingManagementDashboardPage() {
   return (
     <div className="grid-container padding-bottom-5">
       <h1>{content.dashboard.heading}</h1>
-      {actionFailed && <Alert type="error">{content.dashboard.actionError}</Alert>}
+      {actionError && <Alert type="error">{actionError}</Alert>}
       <DashboardBody
         state={state}
         busyUid={busyUid}

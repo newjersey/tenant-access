@@ -66,7 +66,7 @@ async function searchUids(): Promise<number[]> {
 }
 
 async function callListing(
-  method: "PUT" | "PATCH" | "DELETE",
+  method: "GET" | "PUT" | "PATCH" | "DELETE",
   uid: number,
   token: string,
   body?: unknown,
@@ -80,6 +80,18 @@ async function callListing(
   const response = await handler(event);
   return { ...response, json: JSON.parse(response.body) };
 }
+
+const seedDrafts = (n: number, count: number) =>
+  db.query(
+    `INSERT INTO listings (
+       uid, owner_resident_id, last_updated, shown_to_public,
+       name, address, city, zip_code, amenities
+     )
+     SELECT nextval('owned_listing_uid_seq'), $1, NOW(), false,
+       'Draft ' || i, i || ' Maple Ave', 'Trenton', '08608', '{}'
+     FROM generate_series(1, $2::int) AS i`,
+    [`00000000-0000-4000-8000-00000000000${n}`, count],
+  );
 
 async function publicStatusCode(uid: number): Promise<number> {
   const event = {
@@ -338,5 +350,73 @@ describe("manager-listings against a real database", () => {
 
     const [listing] = (await call("GET", token)).json.listings;
     expect(listing.name).toBe("Maple Court");
+  });
+
+  it("caps each manager at 100 drafts, counting only drafts", async () => {
+    const token = await signIn(1);
+    await seedDrafts(1, 99);
+
+    expect((await call("POST", token, NEW_LISTING)).statusCode).toBe(201);
+    const refused = await call("POST", token, NEW_LISTING);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json).toMatchObject({ success: false, maxDrafts: 100 });
+
+    // Publishing the 100th frees a slot, and other managers have their own
+    await callListing("PATCH", 100000099, token, { status: "published" });
+    expect((await call("POST", token, NEW_LISTING)).statusCode).toBe(201);
+    expect((await call("POST", await signIn(2), NEW_LISTING)).statusCode).toBe(201);
+  });
+
+  it("won't unpublish past the cap, but leaves a draft that's already a draft alone", async () => {
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+    await callListing("PATCH", 100000000, token, { status: "published" });
+    await seedDrafts(1, 100);
+
+    expect((await callListing("PATCH", 100000000, token, { status: "draft" })).statusCode).toBe(
+      409,
+    );
+    expect(await publicStatusCode(100000000)).toBe(200);
+    expect((await callListing("PATCH", 100000001, token, { status: "draft" })).statusCode).toBe(
+      200,
+    );
+  });
+
+  it("gives the last draft slot to only one of two racing creates", async () => {
+    const token = await signIn(1);
+    await seedDrafts(1, 99);
+
+    const results = await Promise.all([
+      call("POST", token, NEW_LISTING),
+      call("POST", token, NEW_LISTING),
+    ]);
+
+    expect(results.map((result) => result.statusCode).sort()).toEqual([201, 409]);
+    const { rows } = await db.query("SELECT count(*)::int AS count FROM listings");
+    expect(rows[0].count).toBe(100);
+  });
+
+  it("fetches one of the manager's own listings, and 404s anyone else's", async () => {
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+
+    const own = await callListing("GET", 100000000, token);
+    expect(own.statusCode).toBe(200);
+    expect(own.json.listing).toMatchObject({ uid: 100000000, status: "draft" });
+    expect((await callListing("GET", 100000000, await signIn(2))).statusCode).toBe(404);
+  });
+
+  it("rolls back a failed create without holding the manager's lock", async () => {
+    const token = await signIn(1);
+    await db.query("ALTER TABLE listings DROP COLUMN website");
+
+    try {
+      expect((await call("POST", token, NEW_LISTING)).statusCode).toBe(500);
+    } finally {
+      await db.query("ALTER TABLE listings ADD COLUMN website TEXT");
+    }
+
+    // Would block on the row lock if the failed transaction were left open
+    expect((await call("POST", token, NEW_LISTING)).statusCode).toBe(201);
   });
 });
