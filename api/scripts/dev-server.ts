@@ -7,8 +7,8 @@ import type { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import { callback, login, logout, setSessionStore } from "../src/lambda/auth.js";
 import { handler as getListing } from "../src/lambda/get-listing.js";
 import { handler as getSession } from "../src/lambda/get-session.js";
-import { handler as managerListings } from "../src/lambda/manager-listings.js";
 import { handler as managerListingPhotos } from "../src/lambda/manager-listing-photos.js";
+import { handler as managerListings } from "../src/lambda/manager-listings.js";
 import { endSession, startSession } from "../src/lambda/property-manager-sessions.js";
 import { handler as searchListings } from "../src/lambda/search-listings.js";
 

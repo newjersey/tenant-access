@@ -20,7 +20,11 @@ const listing = (photoKeys: string[] = []) => ({
     listing: { ...makeListing({ uid: 100000000, address: "1 Sample St" }), photoKeys },
   }),
 });
-const keys = (photoKeys: string[]) => ({ ok: true, status: 200, json: async () => ({ photoKeys }) });
+const keys = (photoKeys: string[]) => ({
+  ok: true,
+  status: 200,
+  json: async () => ({ photoKeys }),
+});
 
 // Each response answers the next fetch, starting with loading the listing
 const mockFetch = (...responses: Partial<Response>[]) => {
