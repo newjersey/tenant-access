@@ -156,10 +156,7 @@ function ListingPhotosPage() {
           {photoKeys.map((key, index) => (
             <li key={key} className="margin-top-3">
               <div className="listing-detail__carousel-frame">
-                <img
-                  src={photoUrl(key)}
-                  alt={text.photoAlt.replace("{n}", String(index + 1))}
-                />
+                <img src={photoUrl(key)} alt={text.photoAlt.replace("{n}", String(index + 1))} />
               </div>
               <button
                 type="button"
