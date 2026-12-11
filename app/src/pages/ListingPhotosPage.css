@@ -11,9 +11,3 @@
 .listing-photos__dropzone.is-dragging {
   outline: 0.25rem solid #2491ff;
 }
-
-.listing-photos__photo {
-  display: block;
-  width: 100%;
-  border-radius: 0.5rem;
-}

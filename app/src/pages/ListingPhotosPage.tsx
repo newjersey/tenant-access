@@ -151,26 +151,29 @@ function ListingPhotosPage() {
         </Alert>
       ))}
 
-      <ul className="usa-list usa-list--unstyled">
-        {photoKeys.map((key, index) => (
-          <li key={key} className="margin-top-3">
-            <img
-              className="listing-photos__photo"
-              src={photoUrl(key)}
-              alt={text.photoAlt.replace("{n}", String(index + 1))}
-            />
-            <button
-              type="button"
-              className="usa-button usa-button--unstyled margin-top-1"
-              aria-label={text.removeLabel.replace("{n}", String(index + 1))}
-              disabled={busy}
-              onClick={() => void remove(key)}
-            >
-              {text.remove}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <div className="grid-row grid-gap">
+        <ul className="usa-list usa-list--unstyled grid-col-12 desktop:grid-col-8">
+          {photoKeys.map((key, index) => (
+            <li key={key} className="margin-top-3">
+              <div className="listing-detail__carousel-frame">
+                <img
+                  src={photoUrl(key)}
+                  alt={text.photoAlt.replace("{n}", String(index + 1))}
+                />
+              </div>
+              <button
+                type="button"
+                className="usa-button usa-button--unstyled margin-top-1"
+                aria-label={text.removeLabel.replace("{n}", String(index + 1))}
+                disabled={busy}
+                onClick={() => void remove(key)}
+              >
+                {text.remove}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
 
       <Link
         className="usa-button width-full margin-top-4"
