@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  LISTING_DASHBOARD,
-  LISTING_STEPS,
-  nextPath,
-  previousPath,
-  stepPath,
-} from "./listingSteps";
+import { LISTING_DASHBOARD, LISTING_STEPS, nextPath, previousPath, stepPath } from "./listingSteps";
 
 describe("listing steps", () => {
   it("runs from the address, through photos, to submitting", () => {

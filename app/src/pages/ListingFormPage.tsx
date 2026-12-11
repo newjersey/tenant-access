@@ -100,7 +100,7 @@ function ListingFormPage({ step }: { step: FormStep }) {
     }
   };
 
-const saveAddress = () =>
+  const saveAddress = () =>
     save(listing ? savedFields(listing) : { ...SAMPLE_ADDRESS, ...NO_DETAILS });
 
   const submit = (event: SubmitEvent) => {
