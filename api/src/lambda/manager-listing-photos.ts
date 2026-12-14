@@ -14,16 +14,16 @@ export const MAX_PHOTOS_PER_LISTING = 20;
 const UID_PATTERN = /^\d{1,9}$/;
 const FILE_PATTERN = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
 const CACHE_CONTROL = "public, max-age=31536000, immutable";
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const s3 = new S3Client({});
 
-// Trust the bytes, not the browser's Content-Type
 export function sniffImage(bytes: Buffer): { ext: string; contentType: string } | null {
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return { ext: "jpg", contentType: "image/jpeg" };
   }
-  if (bytes.subarray(0, 8).equals(PNG_SIGNATURE)) {
+
+  const startingBytesForAllPNGs = Buffer.from("\x89PNG\r\n\x1a\n", "latin1");
+  if (bytes.subarray(0, 8).equals(startingBytesForAllPNGs)) {
     return { ext: "png", contentType: "image/png" };
   }
   if (bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP") {
