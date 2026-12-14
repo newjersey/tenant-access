@@ -1,7 +1,6 @@
 import { authUrl } from "@/clients/auth";
+import { resizePhoto } from "@/utils/resizePhoto";
 
-// Mirrors the API's limits so most rejections never leave the browser
-export const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 export const MAX_PHOTOS_PER_LISTING = 20;
 export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -38,11 +37,14 @@ async function readPhotoKeys(response: Response): Promise<string[] | null> {
 
 // Both resolve null when signed out, and otherwise the listing's photo keys after the change
 export async function uploadPhoto(uid: number, file: File): Promise<string[] | null> {
+  const photo = await resizePhoto(file).catch(() => {
+    throw new PhotoRejectedError("wrongType");
+  });
   const response = await fetch(photosUrl(uid), {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": file.type },
-    body: file,
+    headers: { "Content-Type": photo.type },
+    body: photo,
   });
   return readPhotoKeys(response);
 }

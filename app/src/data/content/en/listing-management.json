@@ -63,10 +63,10 @@
     "tip": "Units with interior photos receive more traffic.",
     "dropzone": "Drag files here or",
     "chooseFromFolder": "choose from folder",
-    "limits": "JPEG, PNG, or WebP, up to 4 MB each. Up to 20 photos per listing.",
     "working": "Saving your photos…",
+    "limits": "JPEG, PNG, or WebP. Up to 20 photos per listing. Large photos are resized automatically.",
     "rejected": {
-      "tooLarge": "{name} is larger than 4 MB.",
+      "tooLarge": "{name} is too large to upload.",
       "wrongType": "{name} isn't a JPEG, PNG, or WebP image.",
       "tooMany": "{name} wasn't added: listings can have up to 20 photos."
     },

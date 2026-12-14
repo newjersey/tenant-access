@@ -3,7 +3,6 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { authUrl } from "@/clients/auth";
 import {
   deletePhoto,
-  MAX_PHOTO_BYTES,
   MAX_PHOTOS_PER_LISTING,
   PHOTO_TYPES,
   PhotoRejectedError,
@@ -27,7 +26,6 @@ const signIn = (returnTo: string) =>
 const precheck = (file: File, count: number): PhotoRejection | null => {
   if (count >= MAX_PHOTOS_PER_LISTING) return "tooMany";
   if (!PHOTO_TYPES.includes(file.type)) return "wrongType";
-  if (file.size > MAX_PHOTO_BYTES) return "tooLarge";
   return null;
 };
 
