@@ -66,7 +66,7 @@ async function searchUids(): Promise<number[]> {
 }
 
 async function callListing(
-  method: "PUT" | "PATCH" | "DELETE",
+  method: "GET" | "PUT" | "PATCH" | "DELETE",
   uid: number,
   token: string,
   body?: unknown,
@@ -338,5 +338,29 @@ describe("manager-listings against a real database", () => {
 
     const [listing] = (await call("GET", token)).json.listings;
     expect(listing.name).toBe("Maple Court");
+  });
+
+  it("fetches one of the manager's own listings, and 404s anyone else's", async () => {
+    const token = await signIn(1);
+    await call("POST", token, NEW_LISTING);
+
+    const own = await callListing("GET", 100000000, token);
+    expect(own.statusCode).toBe(200);
+    expect(own.json.listing).toMatchObject({ uid: 100000000, status: "draft" });
+    expect((await callListing("GET", 100000000, await signIn(2))).statusCode).toBe(404);
+  });
+
+  it("rolls back a failed create without holding the manager's lock", async () => {
+    const token = await signIn(1);
+    await db.query("ALTER TABLE listings DROP COLUMN website");
+
+    try {
+      expect((await call("POST", token, NEW_LISTING)).statusCode).toBe(500);
+    } finally {
+      await db.query("ALTER TABLE listings ADD COLUMN website TEXT");
+    }
+
+    // Would block on the row lock if the failed transaction were left open
+    expect((await call("POST", token, NEW_LISTING)).statusCode).toBe(201);
   });
 });

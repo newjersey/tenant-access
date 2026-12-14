@@ -7,7 +7,12 @@ const { findSessionMock, queryMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("./property-manager-sessions.js", () => ({ findSession: findSessionMock }));
-vi.mock("./db.js", () => ({ getPool: async () => ({ query: queryMock }) }));
+vi.mock("./db.js", () => ({
+  getPool: async () => ({
+    query: queryMock,
+    connect: async () => ({ query: queryMock, release: () => {} }),
+  }),
+}));
 
 const ORIGIN = "https://app.example.gov";
 const RESIDENT_ID = "resident-1";
@@ -46,6 +51,18 @@ const call = async (
 
 const queryValues = () => queryMock.mock.calls[0][1] as unknown[];
 
+const valuesFor = (fragment: string) =>
+  queryMock.mock.calls.find(([sql]) => String(sql).includes(fragment))?.[1] as unknown[];
+
+const mockQueries = (...answers: [fragment: string, rows: unknown[] | Error][]) =>
+  queryMock.mockImplementation(async (sql: string) => {
+    const answer = answers.find(([fragment]) => sql.includes(fragment))?.[1] ?? [];
+    if (answer instanceof Error) throw answer;
+    return { rows: answer };
+  });
+
+const ran = (statement: string) => queryMock.mock.calls.some(([sql]) => sql === statement);
+
 describe("manager-listings handler", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -80,8 +97,8 @@ describe("manager-listings handler", () => {
 
     expect(result.statusCode).toBe(201);
     expect(result.json).toEqual({ success: true, listing: { uid: 100000000 } });
-    expect(queryValues()[0]).toBe(RESIDENT_ID);
-    expect(queryValues()).not.toContain("someone-else");
+    expect(valuesFor("INSERT")[0]).toBe(RESIDENT_ID);
+    expect(valuesFor("INSERT")).not.toContain("someone-else");
   });
 
   it.each([
@@ -193,5 +210,106 @@ describe("manager-listings handler", () => {
 
     expect(result.statusCode).toBe(400);
     expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("deletes one of the manager's own listings", async () => {
+    queryMock.mockResolvedValue({ rows: [], rowCount: 1 });
+
+    const result = await call("DELETE", { uid: "100000000" });
+
+    expect(result.statusCode).toBe(200);
+    expect(queryValues()).toEqual([100000000, RESIDENT_ID]);
+  });
+
+  it("unpublishes one of the manager's own listings", async () => {
+    queryMock.mockResolvedValue({ rows: [{ uid: 100000000, status: "draft" }] });
+
+    const result = await call("PATCH", { uid: "100000000", body: { status: "draft" } });
+
+    expect(result.statusCode).toBe(200);
+    expect(result.json.listing.status).toBe("draft");
+    expect(valuesFor("SET shown_to_public")).toEqual([100000000, RESIDENT_ID, false]);
+  });
+
+  describe("editing", () => {
+    const edit = () => call("PUT", { uid: "100000000", body: NEW_LISTING });
+
+    it("saves the manager's edit and commits it", async () => {
+      mockQueries(["SET name", [{ uid: 100000000, status: "draft", missingFields: [] }]]);
+
+      const result = await edit();
+
+      expect(result.statusCode).toBe(200);
+      expect(result.json.listing).toMatchObject({ uid: 100000000 });
+      expect(valuesFor("SET name").slice(0, 3)).toEqual([100000000, RESIDENT_ID, "Maple Court"]);
+      expect(ran("COMMIT")).toBe(true);
+    });
+
+    it("rolls back an edit that would leave a published listing incomplete", async () => {
+      mockQueries(["SET name", [{ uid: 100000000, status: "published", missingFields: ["rent"] }]]);
+
+      const result = await edit();
+
+      expect(result.statusCode).toBe(409);
+      expect(result.json).toMatchObject({ success: false, missingFields: ["rent"] });
+      expect(ran("ROLLBACK")).toBe(true);
+      expect(ran("COMMIT")).toBe(false);
+    });
+
+    it("404s an edit to a listing the manager doesn't own", async () => {
+      mockQueries(["SET name", []]);
+
+      expect((await edit()).statusCode).toBe(404);
+    });
+
+    it("rolls back and 500s when the edit's query fails, even if the rollback does too", async () => {
+      mockQueries(
+        ["SET name", new Error("deadlock detected")],
+        ["ROLLBACK", new Error("connection lost")],
+      );
+
+      const result = await edit();
+
+      expect(result.statusCode).toBe(500);
+      expect(result.body).not.toContain("deadlock");
+      expect(ran("ROLLBACK")).toBe(true);
+    });
+  });
+
+  it("500s when a create fails", async () => {
+    mockQueries(["INSERT", new Error("connection lost")]);
+
+    const result = await call("POST", { body: NEW_LISTING });
+
+    expect(result.statusCode).toBe(500);
+  });
+
+  describe("publishing", () => {
+    const publish = () => call("PATCH", { uid: "100000000", body: { status: "published" } });
+
+    it("publishes a complete listing", async () => {
+      mockQueries(["SET shown_to_public", [{ uid: 100000000, status: "published" }]]);
+
+      const result = await publish();
+
+      expect(result.statusCode).toBe(200);
+      expect(result.json.listing.status).toBe("published");
+      expect(valuesFor("SET shown_to_public")).toEqual([100000000, RESIDENT_ID, true]);
+    });
+
+    it("409s an incomplete listing, saying what it still needs", async () => {
+      mockQueries(["SELECT ARRAY_REMOVE", [{ missingFields: ["rent", "bathrooms"] }]]);
+
+      const result = await publish();
+
+      expect(result.statusCode).toBe(409);
+      expect(result.json).toMatchObject({ missingFields: ["rent", "bathrooms"] });
+    });
+
+    it("404s a listing the manager doesn't own", async () => {
+      mockQueries();
+
+      expect((await publish()).statusCode).toBe(404);
+    });
   });
 });

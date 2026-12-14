@@ -1,0 +1,13 @@
+.listing-photos__dropzone {
+  display: block;
+  margin-top: 1.5rem;
+  padding: 2rem 1rem;
+  border: 1px dashed #71767a;
+  text-align: center;
+  cursor: pointer;
+}
+
+.listing-photos__dropzone:focus-within,
+.listing-photos__dropzone.is-dragging {
+  outline: 0.25rem solid #2491ff;
+}

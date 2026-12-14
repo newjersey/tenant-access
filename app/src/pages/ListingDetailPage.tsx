@@ -7,14 +7,15 @@ import ListingDetailSkeleton from "@/components/ListingDetail/ListingDetailSkele
 import ListingSections from "@/components/ListingDetail/ListingSections";
 import ListingSidebar from "@/components/ListingDetail/ListingSidebar";
 import ListingSummary from "@/components/ListingDetail/ListingSummary";
+import PhotoCarousel from "@/components/ListingDetail/PhotoCarousel";
 import content from "@/data/content/en/listing-detail.json";
 import { useListing } from "@/hooks/useListing";
 import { listingDetails } from "@/utils/listingDetails";
-import { listingImageUrl } from "@/utils/listingPhotos";
+import { listingImageUrls } from "@/utils/listingPhotos";
 
 function ListingDetail({ listing }: { listing: Listing }) {
   const details = useMemo(() => listingDetails(listing), [listing]);
-  const photo = listingImageUrl(listing);
+  const photos = listingImageUrls(listing);
 
   return (
     <>
@@ -22,7 +23,7 @@ function ListingDetail({ listing }: { listing: Listing }) {
       <div className="grid-container padding-top-3 desktop:padding-top-4 padding-bottom-5">
         <div className="grid-row grid-gap">
           <div className="grid-col-12 desktop:grid-col-8">
-            {photo && <img className="listing-detail__photo" src={photo} alt="" />}
+            <PhotoCarousel key={listing.uid} photos={photos} />
             <ListingSections listing={listing} details={details} />
           </div>
           <div className="grid-col-12 desktop:grid-col-4 margin-top-4 desktop:margin-top-0">

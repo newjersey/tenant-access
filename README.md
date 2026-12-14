@@ -185,22 +185,26 @@ flowchart TD
   B@{ shape: trapezoid, label: "API Gateway"}
   C@{ shape: rounded, label: "Search Lambda"}
   D@{ shape: cyl, label: "ListingsDatabase RDS Postgres" }
-  E@{ shape: rounded, label: "Photos Lambda"}
   F@{ shape: lin-cyl, label: "ListingImagesBucket" }
   G@{ shape: rounded, label: "Auth Lambda" }
   H@{ shape: hexagon, label: "ProfileNJ" }
   I@{ shape: rounded, label: "Manager Listings Lambda" }
+  J@{ shape: rounded, label: "Manager Listing Photos Lambda" }
+  K@{ shape: rounded, label: "Session Lambda" }
 
   A --> B
   B --> |within rate limit| C
   C --> |queries| D
-  B --> |within rate limit| E
-  E --> |queries| F
+  B --> |integrated with| F
   B --> |within rate limit| G
-  G --> |interacts with| D
   G --> |interacts with| H
+  G --> |interacts with| K
+  K --> |interacts with| D
   B --> |within rate limit| I
   I --> |interacts with| D
+  B --> |within rate limit| J
+  J --> |interacts with| D
+  J --> |writes and deletes| F
 ```
 
 ### Endpoints
@@ -216,7 +220,7 @@ Change `location` (ONLY searches by city name right now), or make it blank to re
 </details>
 
 <details>
-<summary><code>/photos/{listing_uid}/{image_id}.jpg</code></summary>
+<summary><code>/photos/{listing_uid}/{image_id}.{jpg|png|webp}</code></summary>
 
 Returns image from S3 bucket
 </details>
@@ -261,6 +265,28 @@ Updates the listing.
 
 DELETE:
 Deletes the listing.
+</details>
+
+<details>
+<summary><code>/manager/listings/{uid}/photos</code></summary>
+
+If the `session` Cookie contains a valid token for the owner of the given `uid`...
+
+POST:
+Uploads a photo to that listing. Must be a JPEG, PNG, or WebP, checked by its bytes. The listing can have at most 20 photos.
+
+Returns the updated list of photoKeys for that listing.
+
+</details>
+
+<details>
+<summary><code>/manager/listings/{uid}/photos/{file}</code></summary>
+
+If the `session` Cookie contains a valid token for the owner of the given `uid`...
+
+DELETE:
+Removes the photoKey from the listing, then removes the image file from S3.
+
 </details>
 
 ### Frontend Hosting

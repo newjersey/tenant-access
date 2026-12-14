@@ -528,6 +528,35 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(managerListingsLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(managerListingsLambda);
 
+    // Serves POST /manager/listings/{uid}/photos and DELETE /manager/listings/{uid}/photos/{file}
+    const managerPhotosLambda = new NodejsFunction(this, "ManagerListingPhotosFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/manager-listing-photos.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(15),
+      memorySize: 1024,
+      reservedConcurrentExecutions: 5,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+        ALLOWED_ORIGINS: props.allowedOrigins,
+        IMAGES_BUCKET_NAME: imagesBucket.bucketName,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager", "@aws-sdk/client-s3"],
+        externalModules: ["aws-sdk", "pg-native"],
+      },
+    });
+
+    database.connections.allowFrom(managerPhotosLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(managerPhotosLambda);
+    imagesBucket.grantPut(managerPhotosLambda, "photos/*");
+    imagesBucket.grantDelete(managerPhotosLambda, "photos/*");
+
     // clientSecret comes from the ProfileNJ registration and is filled in by hand
     const authSecret = new secretsmanager.Secret(this, "AuthSecret", {
       description: "ProfileNJ OIDC client secret",
@@ -660,6 +689,17 @@ export class TenantAccessStack extends cdk.Stack {
     managerListingResource.addMethod("PUT", managerListingsIntegration);
     managerListingResource.addMethod("PATCH", managerListingsIntegration);
     managerListingResource.addMethod("DELETE", managerListingsIntegration);
+
+    const managerPhotosIntegration = new apigateway.LambdaIntegration(managerPhotosLambda);
+    const managerPhotosResource = managerListingResource.addResource("photos", {
+      defaultCorsPreflightOptions: { ...managerCors, allowMethods: ["POST"] },
+    });
+    managerPhotosResource.addMethod("POST", managerPhotosIntegration);
+    managerPhotosResource
+      .addResource("{file}", {
+        defaultCorsPreflightOptions: { ...managerCors, allowMethods: ["DELETE"] },
+      })
+      .addMethod("DELETE", managerPhotosIntegration);
 
     const photosRole = new iam.Role(this, "PhotosIntegrationRole", {
       assumedBy: new iam.ServicePrincipal("apigateway.amazonaws.com"),

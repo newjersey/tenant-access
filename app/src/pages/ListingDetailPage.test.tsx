@@ -59,6 +59,19 @@ describe("ListingDetailPage", () => {
     expect(screen.getByText("Waiting List")).toBeInTheDocument();
   });
 
+  it("lets applicants page through every photo the listing has", async () => {
+    getListingMock.mockResolvedValue({
+      ...fullListing,
+      photoKeys: ["photos/7/a.jpg", "photos/7/b.jpg"],
+    });
+    renderAt(["/listings/7"]);
+
+    const photos = await screen.findByRole("region", { name: content.photos_label });
+    expect(within(photos).getByText("Photo 1 of 2")).toBeInTheDocument();
+    await userEvent.click(within(photos).getByRole("button", { name: content.next_photo }));
+    expect(within(photos).getByText("Photo 2 of 2")).toBeInTheDocument();
+  });
+
   it("groups the details into the design's sections", async () => {
     renderAt(["/listings/7"]);
 
