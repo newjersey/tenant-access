@@ -7,7 +7,6 @@ import {
   type ListingStatus,
   type ManagedListing,
   setListingStatus,
-  TooManyDraftsError,
 } from "@/clients/managerListings";
 import Alert from "@/components/Alert/Alert";
 import ListingCard from "@/components/ListingCard/ListingCard";
@@ -192,10 +191,8 @@ function ListingManagementDashboardPage() {
       } else {
         onSuccess(result);
       }
-    } catch (error) {
-      setActionError(
-        error instanceof TooManyDraftsError ? content.tooManyDrafts : content.dashboard.actionError,
-      );
+    } catch {
+      setActionError(content.dashboard.actionError);
     } finally {
       setBusyUid(null);
     }

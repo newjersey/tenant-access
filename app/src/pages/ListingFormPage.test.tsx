@@ -177,16 +177,6 @@ describe("ListingFormPage", () => {
       expect(screen.getByRole("button", { name: content.address.save })).toBeEnabled();
     });
 
-    it("explains the cap when the manager already has too many drafts", async () => {
-      mockFetch(SIGNED_IN, { ok: false, status: 409 });
-      renderAt(NEW);
-
-      await click(content.address.save);
-
-      expect(await screen.findByText(content.tooManyDrafts)).toBeInTheDocument();
-      expect(screen.queryByText(content.create.error)).not.toBeInTheDocument();
-    });
-
     it("saves an existing listing's name and address, then moves on to its photos", async () => {
       mockFetch(OWNED, OWNED);
       const router = renderAt(EDIT);

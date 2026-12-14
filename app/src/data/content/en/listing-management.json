@@ -2,7 +2,6 @@
   "heading": "Listing management",
   "signinFailedHeader": "Sign-in didn't finish",
   "signinFailed": "We couldn't sign you in. Make sure your email address is verified with your NJ account, then try again.",
-  "tooManyDrafts": "You have 100 unpublished listings, the most allowed. Publish or delete one to make room.",
   "dashboard": {
     "heading": "Your listings",
     "createNew": "Create New",

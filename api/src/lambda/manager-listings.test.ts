@@ -54,11 +54,6 @@ const queryValues = () => queryMock.mock.calls[0][1] as unknown[];
 const valuesFor = (fragment: string) =>
   queryMock.mock.calls.find(([sql]) => String(sql).includes(fragment))?.[1] as unknown[];
 
-const mockDraftCount = (drafts: number, others: unknown = { rows: [{ uid: 100000000 }] }) =>
-  queryMock.mockImplementation(async (sql: string) =>
-    sql.includes("count(*)") ? { rows: [{ count: drafts }] } : others,
-  );
-
 const mockQueries = (...answers: [fragment: string, rows: unknown[] | Error][]) =>
   queryMock.mockImplementation(async (sql: string) => {
     const answer = answers.find(([fragment]) => sql.includes(fragment))?.[1] ?? [];
@@ -96,8 +91,6 @@ describe("manager-listings handler", () => {
   });
 
   it("creates a listing owned by the session", async () => {
-    mockDraftCount(99);
-
     const result = await call("POST", {
       body: { ...NEW_LISTING, ownerResidentId: "someone-else" },
     });
@@ -106,25 +99,6 @@ describe("manager-listings handler", () => {
     expect(result.json).toEqual({ success: true, listing: { uid: 100000000 } });
     expect(valuesFor("INSERT")[0]).toBe(RESIDENT_ID);
     expect(valuesFor("INSERT")).not.toContain("someone-else");
-  });
-
-  it("409s a create once the manager has 100 drafts, without inserting", async () => {
-    mockDraftCount(100);
-
-    const result = await call("POST", { body: NEW_LISTING });
-
-    expect(result.statusCode).toBe(409);
-    expect(result.json).toMatchObject({ success: false, maxDrafts: 100 });
-    expect(valuesFor("INSERT")).toBeUndefined();
-  });
-
-  it("409s an unpublish once the manager has 100 other drafts", async () => {
-    mockDraftCount(100);
-
-    const result = await call("PATCH", { uid: "100000000", body: { status: "draft" } });
-
-    expect(result.statusCode).toBe(409);
-    expect(valuesFor("SET shown_to_public")).toBeUndefined();
   });
 
   it.each([
@@ -207,7 +181,6 @@ describe("manager-listings handler", () => {
   it("404s a PATCH or DELETE that matches none of the manager's listings", async () => {
     queryMock.mockResolvedValue({ rows: [], rowCount: 0 });
 
-    mockDraftCount(0, { rows: [], rowCount: 0 });
     expect((await call("PATCH", { uid: "100000000", body: { status: "draft" } })).statusCode).toBe(
       404,
     );
@@ -248,8 +221,8 @@ describe("manager-listings handler", () => {
     expect(queryValues()).toEqual([100000000, RESIDENT_ID]);
   });
 
-  it("unpublishes a listing while there's room for another draft", async () => {
-    mockDraftCount(99, { rows: [{ uid: 100000000, status: "draft" }] });
+  it("unpublishes one of the manager's own listings", async () => {
+    queryMock.mockResolvedValue({ rows: [{ uid: 100000000, status: "draft" }] });
 
     const result = await call("PATCH", { uid: "100000000", body: { status: "draft" } });
 
@@ -303,24 +276,18 @@ describe("manager-listings handler", () => {
     });
   });
 
-  it("rolls back and 500s when a create fails partway through, even if the rollback does too", async () => {
-    mockQueries(
-      ["count(*)", [{ count: 0 }]],
-      ["INSERT", new Error("deadlock detected")],
-      ["ROLLBACK", new Error("connection lost")],
-    );
+  it("500s when a create fails", async () => {
+    mockQueries(["INSERT", new Error("connection lost")]);
 
     const result = await call("POST", { body: NEW_LISTING });
 
     expect(result.statusCode).toBe(500);
-    expect(ran("ROLLBACK")).toBe(true);
-    expect(ran("COMMIT")).toBe(false);
   });
 
   describe("publishing", () => {
     const publish = () => call("PATCH", { uid: "100000000", body: { status: "published" } });
 
-    it("publishes a complete listing, without the draft cap's lock", async () => {
+    it("publishes a complete listing", async () => {
       mockQueries(["SET shown_to_public", [{ uid: 100000000, status: "published" }]]);
 
       const result = await publish();
@@ -328,7 +295,6 @@ describe("manager-listings handler", () => {
       expect(result.statusCode).toBe(200);
       expect(result.json.listing.status).toBe("published");
       expect(valuesFor("SET shown_to_public")).toEqual([100000000, RESIDENT_ID, true]);
-      expect(valuesFor("FOR UPDATE")).toBeUndefined();
     });
 
     it("409s an incomplete listing, saying what it still needs", async () => {

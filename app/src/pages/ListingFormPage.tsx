@@ -8,7 +8,6 @@ import {
   ListingNotFoundError,
   type ManagedListing,
   type NewListing,
-  TooManyDraftsError,
   updateListing,
 } from "@/clients/managerListings";
 import Alert from "@/components/Alert/Alert";
@@ -35,7 +34,7 @@ const NO_DETAILS = { rent: null, bedrooms: null, bathrooms: null, description: n
 type FormStep = Extract<ListingStep, "address" | "submit">;
 
 type Access = "checking" | "allowed" | "notFound" | "error";
-type Status = "idle" | "submitting" | "error" | "incomplete" | "tooManyDrafts";
+type Status = "idle" | "submitting" | "error" | "incomplete";
 
 const ADDRESS_FIELDS = ["name", "address", "city", "zipCode"] as const;
 
@@ -44,7 +43,6 @@ const signIn = (returnTo: string) =>
 
 const failureStatus = (error: unknown): Status => {
   if (error instanceof IncompleteListingError) return "incomplete";
-  if (error instanceof TooManyDraftsError) return "tooManyDrafts";
   return "error";
 };
 
@@ -127,7 +125,6 @@ function ListingFormPage({ step }: { step: FormStep }) {
       {step === "submit" && <p>{content.submit.placeholder}</p>}
       {status === "error" && <Alert type="error">{text.error}</Alert>}
       {status === "incomplete" && <Alert type="error">{content.submit.incomplete}</Alert>}
-      {status === "tooManyDrafts" && <Alert type="error">{content.tooManyDrafts}</Alert>}
 
       {step === "address" && (
         <>
