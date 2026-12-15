@@ -726,6 +726,7 @@ export class TenantAccessStack extends cdk.Stack {
             responseParameters: {
               "method.response.header.Content-Type": "integration.response.header.Content-Type",
               "method.response.header.Cache-Control": "'public, max-age=86400'",
+              "method.response.header.X-Content-Type-Options": "'nosniff'",
             },
           },
           { statusCode: "404", selectionPattern: "4\\d{2}" },
@@ -749,6 +750,7 @@ export class TenantAccessStack extends cdk.Stack {
             responseParameters: {
               "method.response.header.Content-Type": true,
               "method.response.header.Cache-Control": true,
+              "method.response.header.X-Content-Type-Options": true,
             },
           },
           { statusCode: "404" },
