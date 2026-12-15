@@ -129,6 +129,19 @@ describe("ListingPhotosPage", () => {
     );
   });
 
+  it("turns away a photo over 20 MB, without decoding or sending it", async () => {
+    mockFetch(listing());
+    renderPage();
+
+    await upload(jpeg("enormous.jpg", 20 * 1024 * 1024 + 1));
+
+    expect(
+      await screen.findByText(text.rejected.tooLarge.replace("{name}", "enormous.jpg")),
+    ).toBeInTheDocument();
+    expect(resizePhotoMock).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("turns away a file that won't decode as an image, without sending it", async () => {
     mockFetch(listing());
     resizePhotoMock.mockRejectedValueOnce(new DOMException("bad image", "InvalidStateError"));

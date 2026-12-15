@@ -67,7 +67,7 @@ test.describe("listing management pages", () => {
     await expectNoAxeViolations(page);
   });
 
-  test("photos step shrinks a large image to a JPEG before uploading it", async ({ page }) => {
+  test("photos step turns a photo over 4 MB into a JPEG the API will take", async ({ page }) => {
     let sent: string | null = null; // base64, as the upload arrived
     await page.route("**/manager/listings/7/photos", (route) => {
       sent = route.request().postDataBuffer()?.toString("base64") ?? null;
@@ -77,16 +77,17 @@ test.describe("listing management pages", () => {
     });
     await page.goto("/listing-management-dashboard/7/photos");
 
-    // Draws a 4000x3000 PNG in the page and hands it to the file input, as choosing one would
-    await page.getByLabel(new RegExp(content.photos.chooseFromFolder)).evaluate(async (input) => {
+    const picker = page.getByLabel(new RegExp(content.photos.chooseFromFolder));
+    const originalBytes = await picker.evaluate(async (input) => {
       const canvas = document.createElement("canvas");
-      canvas.width = 4000;
-      canvas.height = 3000;
+      canvas.width = 2400;
+      canvas.height = 1800;
       const context = canvas.getContext("2d") as CanvasRenderingContext2D;
-      context.fillStyle = context.createLinearGradient(0, 0, 4000, 3000);
-      context.fillStyle.addColorStop(0, "#205493");
-      context.fillStyle.addColorStop(1, "#e7f4e4");
-      context.fillRect(0, 0, 4000, 3000);
+      const noise = context.createImageData(2400, 1800);
+      for (let i = 0; i < noise.data.length; i++) {
+        noise.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+      }
+      context.putImageData(noise, 0, 0);
       const png = await new Promise<Blob>((resolve) =>
         canvas.toBlob((blob) => resolve(blob as Blob), "image/png"),
       );
@@ -94,15 +95,22 @@ test.describe("listing management pages", () => {
       transfer.items.add(new File([png], "big.png", { type: "image/png" }));
       (input as HTMLInputElement).files = transfer.files;
       input.dispatchEvent(new Event("change", { bubbles: true }));
+      return png.size;
     });
 
     await expect(page.getByRole("button", { name: "Remove photo 3" })).toBeVisible();
     const uploaded = await page.evaluate(async (base64) => {
       const bytes = Uint8Array.from(atob(base64 ?? ""), (char) => char.charCodeAt(0));
       const bitmap = await createImageBitmap(new Blob([bytes]));
-      return { magic: [...bytes.subarray(0, 3)], width: bitmap.width, height: bitmap.height };
+      return {
+        magic: [...bytes.subarray(0, 3)],
+        fits: bytes.length <= 4 * 1024 * 1024,
+        width: bitmap.width,
+        height: bitmap.height,
+      };
     }, sent);
-    expect(uploaded).toEqual({ magic: [0xff, 0xd8, 0xff], width: 1600, height: 1200 });
+    expect(originalBytes).toBeGreaterThan(4 * 1024 * 1024);
+    expect(uploaded).toEqual({ magic: [0xff, 0xd8, 0xff], fits: true, width: 2400, height: 1800 });
   });
 
   test("submit step renders without accessibility violations", async ({ page }) => {

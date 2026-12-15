@@ -64,9 +64,9 @@
     "dropzone": "Drag files here or",
     "chooseFromFolder": "choose from folder",
     "working": "Saving your photos…",
-    "limits": "JPEG, PNG, or WebP. Up to 20 photos per listing. Large photos are resized automatically.",
+    "limits": "JPEG, PNG, or WebP, up to 20 MB each. Up to 20 photos per listing.",
     "rejected": {
-      "tooLarge": "{name} is too large to upload.",
+      "tooLarge": "{name} is larger than 20 MB.",
       "wrongType": "{name} isn't a JPEG, PNG, or WebP image.",
       "tooMany": "{name} wasn't added: listings can have up to 20 photos."
     },

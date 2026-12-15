@@ -2,6 +2,7 @@ import { authUrl } from "@/clients/auth";
 import { resizePhoto } from "@/utils/resizePhoto";
 
 export const MAX_PHOTOS_PER_LISTING = 20;
+export const MAX_ORIGINAL_BYTES = 20 * 1024 * 1024;
 export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 export type PhotoRejection = "tooLarge" | "wrongType" | "tooMany";
