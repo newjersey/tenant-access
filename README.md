@@ -297,7 +297,7 @@ Removes the photoKey from the listing, then removes the image file from S3.
 
 ### Photo Uploads
 
-Uploads land in a `quarantine/` prefix that nothing serves. GuardDuty scans each one, and only clean ones are re-encoded into `photos/` and added to the listing. The page shows "Checking your new photos" and polls the listing until they appear.
+Uploads land in a `quarantine/` prefix that nothing serves. GuardDuty scans each one, and only clean ones are re-encoded into `photos/` and added to the listing.
 
 ```mermaid
 sequenceDiagram
