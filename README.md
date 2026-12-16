@@ -322,11 +322,6 @@ sequenceDiagram
     Note over P: decodes and re-encodes with sharp
     P->>Pub: promotes to public
     P->>D: appends to listing in DB
-
-    App->>D: GET /manager/listings/{uid} (Manager Listings Lambda)
-        D-->>App: listing's photoKeys
-        Note over App: shows each photo once its key appears
-    Note over App: failures see "couldn't be added"
 ```
 
 ### Frontend Hosting
