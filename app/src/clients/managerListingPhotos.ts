@@ -48,7 +48,6 @@ export async function uploadPhoto(uid: number, file: File): Promise<string | nul
 
   const body: { pendingKey: string } = await response.json();
   return body.pendingKey;
-
 }
 
 export async function deletePhoto(uid: number, key: string): Promise<string[] | null> {
