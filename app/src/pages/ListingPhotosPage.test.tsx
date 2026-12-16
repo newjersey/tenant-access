@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +24,13 @@ const listing = (photoKeys: string[] = []) => ({
     listing: { ...makeListing({ uid: 100000000, address: "1 Sample St" }), photoKeys },
   }),
 });
+
+const accepted = (pendingKey = KEY) => ({
+  ok: true,
+  status: 202,
+  json: async () => ({ success: true, pendingKey }),
+});
+
 const keys = (photoKeys: string[]) => ({
   ok: true,
   status: 200,
@@ -99,14 +106,15 @@ describe("ListingPhotosPage", () => {
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(SIGN_IN));
   });
 
-  it("uploads a chosen photo and shows it", async () => {
-    mockFetch(listing(), { ok: true, status: 201, json: async () => ({ photoKeys: [KEY] }) });
+  it("uploads a chosen photo and says it's being checked", async () => {
+    mockFetch(listing(), accepted());
     renderPage();
     const file = new File([new Uint8Array(10)], "patio.png", { type: "image/png" });
 
     await upload(file);
 
-    expect(await screen.findByRole("img", { name: "Listing photo 1" })).toBeInTheDocument();
+    expect(await screen.findByText(text.processing)).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
     expect(resizePhotoMock).toHaveBeenCalledWith(file);
     expect(fetch).toHaveBeenLastCalledWith("/manager/listings/100000000/photos", {
       method: "POST",
@@ -117,12 +125,12 @@ describe("ListingPhotosPage", () => {
   });
 
   it("accepts a photo over the API's size limit, since it's resized before sending", async () => {
-    mockFetch(listing(), { ok: true, status: 201, json: async () => ({ photoKeys: [KEY] }) });
+    mockFetch(listing(), accepted());
     renderPage();
 
     await upload(jpeg("huge.jpg", 4 * 1024 * 1024 + 1));
 
-    expect(await screen.findByRole("img", { name: "Listing photo 1" })).toBeInTheDocument();
+    expect(await screen.findByText(text.processing)).toBeInTheDocument();
     expect(fetch).toHaveBeenLastCalledWith(
       "/manager/listings/100000000/photos",
       expect.objectContaining({ body: RESIZED }),
@@ -156,14 +164,14 @@ describe("ListingPhotosPage", () => {
   });
 
   it("uploads a dropped photo", async () => {
-    mockFetch(listing(), { ok: true, status: 201, json: async () => ({ photoKeys: [KEY] }) });
+    mockFetch(listing(), accepted());
     renderPage();
     const dropzone = (await fileInput()).closest("label") as HTMLLabelElement;
 
     fireEvent.dragOver(dropzone);
     fireEvent.drop(dropzone, { dataTransfer: { files: [jpeg()] } });
 
-    expect(await screen.findByRole("img", { name: "Listing photo 1" })).toBeInTheDocument();
+    expect(await screen.findByText(text.processing)).toBeInTheDocument();
   });
 
   it("turns away a type the API would refuse, without sending it", async () => {
@@ -177,6 +185,23 @@ describe("ListingPhotosPage", () => {
     ).toBeInTheDocument();
     expect(resizePhotoMock).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts photos still being checked toward the 20", async () => {
+    mockFetch(
+      listing(Array.from({ length: 19 }, (_, i) => `photos/100000000/${i}.jpg`)),
+      accepted(),
+    );
+    renderPage();
+
+    await upload(jpeg("first.jpg"));
+    await screen.findByText(text.processing);
+    await upload(jpeg("second.jpg"));
+
+    expect(
+      await screen.findByText(text.rejected.tooMany.replace("{name}", "second.jpg")),
+    ).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("won't send a photo past the 20th", async () => {
@@ -251,5 +276,72 @@ describe("ListingPhotosPage", () => {
     await userEvent.click(await screen.findByRole("link", { name: text.continue }));
 
     expect(router.state.location.pathname).toBe("/listing-management-dashboard/100000000/submit");
+  });
+
+  describe("once an upload is in", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    // Inside act, so each check's re-render (and the next check it schedules) lands first
+    const nextCheck = () => act(() => vi.advanceTimersByTimeAsync(3_000));
+
+    const uploaded = async (...later: Partial<Response>[]) => {
+      mockFetch(listing(), accepted(), ...later);
+      renderPage();
+      await upload(jpeg());
+      await screen.findByText(text.processing);
+    };
+
+    it("looks again until the photo has been published, then shows it", async () => {
+      await uploaded(listing([]), listing([KEY]));
+
+      await nextCheck();
+      expect(screen.getByText(text.processing)).toBeInTheDocument();
+      await nextCheck();
+
+      expect(await screen.findByRole("img", { name: "Listing photo 1" })).toBeInTheDocument();
+      expect(screen.queryByText(text.processing)).not.toBeInTheDocument();
+      expect(fetch).toHaveBeenLastCalledWith("/manager/listings/100000000", {
+        credentials: "include",
+        signal: expect.any(AbortSignal),
+      });
+    });
+
+    it("keeps looking past a failed check", async () => {
+      await uploaded({ ok: false, status: 500 }, listing([KEY]));
+
+      await nextCheck();
+      await nextCheck();
+
+      expect(await screen.findByRole("img", { name: "Listing photo 1" })).toBeInTheDocument();
+    });
+
+    it("gives up after a while, without saying why, and stops looking", async () => {
+      await uploaded();
+      vi.mocked(fetch).mockResolvedValue(listing([]) as Response);
+
+      for (let check = 0; check < 29; check++) await nextCheck();
+      expect(screen.queryByText(text.notAdded)).not.toBeInTheDocument();
+      await nextCheck(); // 90 seconds in
+
+      expect(await screen.findByText(text.notAdded)).toBeInTheDocument();
+      expect(screen.queryByText(text.processing)).not.toBeInTheDocument();
+      const checks = vi.mocked(fetch).mock.calls.length;
+      await nextCheck();
+      expect(fetch).toHaveBeenCalledTimes(checks);
+    });
+
+    it("sends a manager whose session lapsed while processing to sign in", async () => {
+      await uploaded({ ok: false, status: 401 });
+
+      await nextCheck();
+
+      await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(SIGN_IN));
+    });
   });
 });

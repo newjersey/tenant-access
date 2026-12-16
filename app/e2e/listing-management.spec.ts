@@ -71,10 +71,18 @@ test.describe("listing management pages", () => {
     let sent: string | null = null; // base64, as the upload arrived
     await page.route("**/manager/listings/7/photos", (route) => {
       sent = route.request().postDataBuffer()?.toString("base64") ?? null;
-      return route.fulfill(
-        json({ success: true, photoKeys: [...draft.photoKeys, "photos/7/c.jpg"] }),
-      );
+      return route.fulfill(json({ success: true, pendingKey: "photos/7/c.jpg" }));
     });
+
+    await page.route("**/manager/listings/7", (route) =>
+      route.fulfill(
+        json({
+          success: true,
+          listing: sent ? { ...draft, photoKeys: [...draft.photoKeys, "photos/7/c.jpg"] } : draft,
+        }),
+      ),
+    );
+
     await page.goto("/listing-management-dashboard/7/photos");
 
     const picker = page.getByLabel(new RegExp(content.photos.chooseFromFolder));
@@ -98,7 +106,9 @@ test.describe("listing management pages", () => {
       return png.size;
     });
 
-    await expect(page.getByRole("button", { name: "Remove photo 3" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove photo 3" })).toBeVisible({
+      timeout: 10_000,
+    });
     const uploaded = await page.evaluate(async (base64) => {
       const bytes = Uint8Array.from(atob(base64 ?? ""), (char) => char.charCodeAt(0));
       const bitmap = await createImageBitmap(new Blob([bytes]));

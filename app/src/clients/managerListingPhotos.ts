@@ -24,20 +24,17 @@ const REJECTIONS: Record<number, PhotoRejection> = {
 
 const photosUrl = (uid: number) => authUrl(`/manager/listings/${uid}/photos`);
 
-async function readPhotoKeys(response: Response): Promise<string[] | null> {
-  if (response.status === 401) return null;
+function signedIn(response: Response): boolean {
+  if (response.status === 401) return false;
   const rejection = REJECTIONS[response.status];
   if (rejection) throw new PhotoRejectedError(rejection);
   if (!response.ok) {
     throw new Error(`Photo request failed with status ${response.status}`);
   }
-
-  const body: { photoKeys: string[] } = await response.json();
-  return body.photoKeys;
+  return true;
 }
 
-// Both resolve null when signed out, and otherwise the listing's photo keys after the change
-export async function uploadPhoto(uid: number, file: File): Promise<string[] | null> {
+export async function uploadPhoto(uid: number, file: File): Promise<string | null> {
   const photo = await resizePhoto(file).catch(() => {
     throw new PhotoRejectedError("wrongType");
   });
@@ -47,7 +44,11 @@ export async function uploadPhoto(uid: number, file: File): Promise<string[] | n
     headers: { "Content-Type": photo.type },
     body: photo,
   });
-  return readPhotoKeys(response);
+  if (!signedIn(response)) return null;
+
+  const body: { pendingKey: string } = await response.json();
+  return body.pendingKey;
+
 }
 
 export async function deletePhoto(uid: number, key: string): Promise<string[] | null> {
@@ -56,5 +57,8 @@ export async function deletePhoto(uid: number, key: string): Promise<string[] | 
     method: "DELETE",
     credentials: "include",
   });
-  return readPhotoKeys(response);
+  if (!signedIn(response)) return null;
+
+  const body: { photoKeys: string[] } = await response.json();
+  return body.photoKeys;
 }
