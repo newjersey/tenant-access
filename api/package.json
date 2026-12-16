@@ -30,7 +30,8 @@
     "@aws-sdk/lib-storage": "^3.1183.0",
     "cheerio": "^1.2.0",
     "openid-client": "^6.9.0",
-    "pg": "^8.23.0"
+    "pg": "^8.23.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.145",
