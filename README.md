@@ -191,11 +191,13 @@ flowchart TD
   I@{ shape: rounded, label: "Manager Listings Lambda" }
   J@{ shape: rounded, label: "Manager Listing Photos Lambda" }
   K@{ shape: rounded, label: "Session Lambda" }
+  L@{ shape: hexagon, label: "GuardDuty Malware Protection" }
+  M@{ shape: rounded, label: "Process Listing Photo Lambda" }
 
   A --> B
   B --> |within rate limit| C
   C --> |queries| D
-  B --> |integrated with| F
+  B --> |serves photos from| F
   B --> |within rate limit| G
   G --> |interacts with| H
   G --> |interacts with| K
@@ -204,7 +206,11 @@ flowchart TD
   I --> |interacts with| D
   B --> |within rate limit| J
   J --> |interacts with| D
-  J --> |writes and deletes| F
+  J --> |uploads to quarantine/, deletes from photos/| F
+  F --> |scans quarantine/| L
+  L --> |scan results, via EventBridge| M
+  M --> |promotes quarantine/ to photos/| F
+  M --> |appends photo keys| D
 ```
 
 ### Endpoints
@@ -273,9 +279,9 @@ Deletes the listing.
 If the `session` Cookie contains a valid token for the owner of the given `uid`...
 
 POST:
-Uploads a photo to that listing. Must be a JPEG, PNG, or WebP, checked by its bytes. The listing can have at most 20 photos.
+Uploads a photo to that listing. Must be a JPEG, PNG, or WebP under 20MB (resized in browser to under 4MB). The listing can have at most 20 photos.
 
-Returns the updated list of photoKeys for that listing.
+Returns 202 with the `pendingKey` the photo will have once it's been processed. See [Photo Uploads](#photo-uploads).
 
 </details>
 
@@ -288,6 +294,40 @@ DELETE:
 Removes the photoKey from the listing, then removes the image file from S3.
 
 </details>
+
+### Photo Uploads
+
+Uploads land in a `quarantine/` prefix that nothing serves. GuardDuty scans each one, and only clean ones are re-encoded into `photos/` and added to the listing. The page shows "Checking your new photos" and polls the listing until they appear.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as React App<br/>(browser)
+    participant PL as Manager Listing Photos Lambda<br/>api.../manager/listings/{uid}/photos
+    participant Q as ListingImagesBucket<br/>quarantine/
+    participant GD as GuardDuty
+    participant P as Process Listing Photo Lambda<br/>(in VPC)
+    participant Pub as ListingImagesBucket<br/>photos/
+    participant D as DB
+
+    Note over App: resize if over 4 MB
+    App->>PL: POST image
+    PL->>Q: upload image
+    PL-->>App: 202 pendingKey photos/{uid}/{uuid}.{ext}
+
+    Q->>GD: new objects get scanned
+    Note over GD: failures delete and alert
+    GD->>P: passes
+
+    Note over P: decodes and re-encodes with sharp
+    P->>Pub: promotes to public
+    P->>D: appends to listing in DB
+
+    App->>D: GET /manager/listings/{uid} (Manager Listings Lambda)
+        D-->>App: listing's photoKeys
+        Note over App: shows each photo once its key appears
+    Note over App: failures see "couldn't be added"
+```
 
 ### Frontend Hosting
 
