@@ -68,6 +68,11 @@ export class TenantAccessStack extends cdk.Stack {
           id: "abort-incomplete-uploads",
           abortIncompleteMultipartUploadAfter: cdk.Duration.days(1),
         },
+        {
+          id: "expire-quarantine",
+          prefix: "quarantine/",
+          expiration: cdk.Duration.days(1),
+        },
       ],
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
@@ -554,8 +559,15 @@ export class TenantAccessStack extends cdk.Stack {
 
     database.connections.allowFrom(managerPhotosLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(managerPhotosLambda);
-    imagesBucket.grantPut(managerPhotosLambda, "photos/*");
+    imagesBucket.grantPut(managerPhotosLambda, "quarantine/*");
     imagesBucket.grantDelete(managerPhotosLambda, "photos/*");
+    managerPhotosLambda.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:ListBucket"],
+        resources: [imagesBucket.bucketArn],
+        conditions: { StringLike: { "s3:prefix": "quarantine/*" } },
+      }),
+    );
 
     // clientSecret comes from the ProfileNJ registration and is filled in by hand
     const authSecret = new secretsmanager.Secret(this, "AuthSecret", {

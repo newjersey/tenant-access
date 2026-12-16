@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import { readCookie, SESSION_COOKIE } from "./cookies.js";
 import { getPool } from "./db.js";
@@ -13,7 +18,6 @@ export const MAX_PHOTOS_PER_LISTING = 20;
 
 const UID_PATTERN = /^\d{1,9}$/;
 const FILE_PATTERN = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
-const CACHE_CONTROL = "public, max-age=31536000, immutable";
 
 const s3 = new S3Client({});
 
@@ -36,13 +40,6 @@ const PHOTO_COUNT_SQL = `
   SELECT cardinality(photo_keys) AS count
   FROM listings
   WHERE uid = $1 AND owner_resident_id = $2
-`;
-
-const APPEND_SQL = `
-  UPDATE listings
-  SET photo_keys = array_append(photo_keys, $3), last_updated = NOW()
-  WHERE uid = $1 AND owner_resident_id = $2 AND cardinality(photo_keys) < $4
-  RETURNING photo_keys AS "photoKeys"
 `;
 
 const REMOVE_SQL = `
@@ -116,30 +113,29 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
     if (!counted[0]) return reply(404, NOT_FOUND);
     if (counted[0].count >= MAX_PHOTOS_PER_LISTING) return reply(409, TOO_MANY);
 
-    const key = `photos/${uid}/${randomUUID()}.${image.ext}`;
-    await s3.send(
-      new PutObjectCommand({
+    const pending = await s3.send(
+      new ListObjectsV2Command({
         Bucket: bucket,
-        Key: key,
-        Body: bytes,
-        ContentType: image.contentType,
-        CacheControl: CACHE_CONTROL,
+        Prefix: `quarantine/${uid}/`,
+        MaxKeys: MAX_PHOTOS_PER_LISTING,
       }),
     );
-
-    const { rows } = await pool.query<{ photoKeys: string[] }>(APPEND_SQL, [
-      uid,
-      session.residentId,
-      key,
-      MAX_PHOTOS_PER_LISTING,
-    ]);
-    if (!rows[0]) {
-      // Lost a race for the last slot, or the listing was deleted mid-upload
-      await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    if (counted[0].count + (pending.KeyCount ?? 0) >= MAX_PHOTOS_PER_LISTING) {
       return reply(409, TOO_MANY);
     }
 
-    return reply(201, { success: true, photoKeys: rows[0].photoKeys });
+    const file = `${randomUUID()}.${image.ext}`;
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: `quarantine/${uid}/${file}`,
+        Body: bytes,
+        ContentType: image.contentType,
+        Metadata: { "resident-id": session.residentId },
+      }),
+    );
+
+    return reply(202, { success: true, pendingKey: `photos/${uid}/${file}` });
   } catch (error) {
     console.error("Manager listing photos request failed:", error);
     return reply(500, { success: false, error: "Unable to update photos" });
