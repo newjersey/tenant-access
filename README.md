@@ -191,7 +191,7 @@ flowchart TD
   I@{ shape: rounded, label: "Manager Listings Lambda" }
   J@{ shape: rounded, label: "Manager Listing Photos Lambda" }
   K@{ shape: rounded, label: "Session Lambda" }
-  L@{ shape: hexagon, label: "GuardDuty Malware Protection" }
+  L@{ shape: hexagon, label: "GuardDuty" }
   M@{ shape: rounded, label: "Process Listing Photo Lambda" }
 
   A --> B
