@@ -598,7 +598,6 @@ export class TenantAccessStack extends cdk.Stack {
 
     database.connections.allowFrom(photoProcessorLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(photoProcessorLambda);
-    // Read includes s3:ListBucket, which S3 needs to answer NoSuchKey rather than AccessDenied
     imagesBucket.grantRead(photoProcessorLambda, "quarantine/*");
     imagesBucket.grantDelete(photoProcessorLambda, "quarantine/*");
     imagesBucket.grantPut(photoProcessorLambda, "photos/*");
@@ -878,7 +877,7 @@ export class TenantAccessStack extends cdk.Stack {
       resource: "rule",
       resourceName: "DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*",
     });
-    // GuardDuty writes this test object at the bucket's root to check it can
+
     const validationObjectArn = imagesBucket.arnForObjects(
       "malware-protection-resource-validation-object",
     );
@@ -977,8 +976,6 @@ export class TenantAccessStack extends cdk.Stack {
       ],
     });
 
-    // Scanning stopping means uploads pile up in quarantine and never publish. GuardDuty's
-    // own examples don't agree on the capitalization of these, hence ignoring it
     new events.Rule(this, "MalwareProtectionStatusAlertsRule", {
       description: "Emails the alert address when GuardDuty can't protect the images bucket",
       eventPattern: {

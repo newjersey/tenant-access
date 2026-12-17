@@ -22,7 +22,6 @@ vi.mock("@aws-sdk/client-s3", () => {
 });
 
 const BUCKET = "images-bucket";
-const OWNER = "resident-1";
 const FILE = "0b9f3c1e-8d2a-4c6b-9e1f-2a3b4c5d6e7f.jpg";
 const QUARANTINED = `quarantine/100000000/${FILE}`;
 const PUBLISHED = `photos/100000000/${FILE}`;
@@ -42,13 +41,10 @@ const phonePhoto = () =>
     .withMetadata({ orientation: 6 })
     .withExif({ IFD0: { Make: "Phone", Model: "X" }, IFD3: { GPSLatitudeRef: "N" } });
 
-const stored = (
-  bytes: Buffer,
-  metadata: Record<string, string> | undefined = { "resident-id": OWNER },
-) =>
+const stored = (bytes: Buffer) =>
   sendMock.mockImplementation(async (command) =>
     command.kind === "get"
-      ? { Metadata: metadata, Body: { transformToByteArray: async () => new Uint8Array(bytes) } }
+      ? { Body: { transformToByteArray: async () => new Uint8Array(bytes) } }
       : {},
   );
 
@@ -90,7 +86,7 @@ describe("process-listing-photo handler", () => {
     expect(published).toMatchObject({ format: "jpeg", width: 20, height: 40 });
     expect(published.exif).toBeUndefined();
     expect(published.orientation).toBeUndefined();
-    expect(queryMock.mock.calls[0][1]).toEqual([100000000, OWNER, PUBLISHED, 20]);
+    expect(queryMock.mock.calls[0][1]).toEqual([100000000, PUBLISHED, 20]);
     expect(sent().map((command) => command.kind)).toEqual(["get", "put", "delete"]);
     expect(sent("delete")[0].input).toEqual({ Bucket: BUCKET, Key: QUARANTINED });
   });
@@ -156,15 +152,6 @@ describe("process-listing-photo handler", () => {
     expect(sent("put")).toEqual([]);
     expect(sent("delete").map((command) => command.input.Key)).toEqual([QUARANTINED]);
     expect(queryMock).not.toHaveBeenCalled();
-  });
-
-  it("deletes an upload with no owner recorded, without publishing it", async () => {
-    stored(await phonePhoto().jpeg().toBuffer(), {});
-
-    await handler(scanned());
-
-    expect(sent("put")).toEqual([]);
-    expect(sent("delete").map((command) => command.input.Key)).toEqual([QUARANTINED]);
   });
 
   it("takes back the published copy when the listing can't take it", async () => {

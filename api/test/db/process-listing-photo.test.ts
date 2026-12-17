@@ -21,7 +21,6 @@ const { handler } = await import("../../src/lambda/process-listing-photo.js");
 
 const UID = 100000000;
 const OWNER = "00000000-0000-4000-8000-000000000001";
-const OTHER_MANAGER = "00000000-0000-4000-8000-000000000002";
 const file = (n: number) => `0b9f3c1e-8d2a-4c6b-9e1f-2a3b4c5d6e7${n}.jpg`;
 
 let db: Client;
@@ -46,12 +45,10 @@ beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   await truncateAll(db);
   // Signing in is what creates a property manager, which listings need as their owner
-  for (const residentId of [OWNER, OTHER_MANAGER]) {
-    await startSession(
-      { residentId, email: `${residentId}@example.com`, phoneNumber: "+16095550100" },
-      new Date(Date.now() + 60 * 60 * 1000),
-    );
-  }
+  await startSession(
+    { residentId: OWNER, email: "owner@example.com", phoneNumber: "+16095550100" },
+    new Date(Date.now() + 60 * 60 * 1000),
+  );
 });
 
 const ownDraft = (photoKeys: string[] = []) =>
@@ -66,14 +63,11 @@ const ownDraft = (photoKeys: string[] = []) =>
 const storedKeys = async (): Promise<string[]> =>
   (await db.query("SELECT photo_keys FROM listings WHERE uid = $1", [UID])).rows[0].photo_keys;
 
-// S3 as the upload Lambda left it: each quarantined object, with its owner
-const quarantine = (body: Buffer = jpeg, owner = OWNER) =>
+// S3 as the upload Lambda left it: each quarantined object
+const quarantine = (body: Buffer = jpeg) =>
   sendMock.mockImplementation(async (command) =>
     command instanceof GetObjectCommand
-      ? {
-          Metadata: { "resident-id": owner },
-          Body: { transformToByteArray: async () => new Uint8Array(body) },
-        }
+      ? { Body: { transformToByteArray: async () => new Uint8Array(body) } }
       : {},
   );
 
@@ -160,9 +154,10 @@ describe("process-listing-photo against a real database", () => {
     expect(deleted()).toContain(`photos/${UID}/${loser}`);
   });
 
-  it("won't add a photo to a listing its uploader doesn't own", async () => {
+  it("won't add a photo to a scraped listing", async () => {
     await ownDraft();
-    quarantine(jpeg, OTHER_MANAGER);
+    await db.query("UPDATE listings SET owner_resident_id = NULL WHERE uid = $1", [UID]);
+    quarantine();
 
     await handler(scanned());
 

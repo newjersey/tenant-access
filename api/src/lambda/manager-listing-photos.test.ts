@@ -108,7 +108,7 @@ describe("manager-listing-photos handler", () => {
     });
   });
 
-  it("quarantines an upload under a random name with its owner, publishing nothing", async () => {
+  it("quarantines an upload under a random name, publishing nothing", async () => {
     const result = await call("POST", { body: JPEG });
 
     expect(result.statusCode).toBe(202);
@@ -118,7 +118,6 @@ describe("manager-listing-photos handler", () => {
       Key: expect.stringMatching(/^quarantine\/100000000\/[0-9a-f-]{36}\.jpg$/),
       Body: JPEG,
       ContentType: "image/jpeg",
-      Metadata: { "resident-id": RESIDENT_ID },
     });
     expect(result.json).toEqual({
       success: true,

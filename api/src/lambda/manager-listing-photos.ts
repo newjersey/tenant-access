@@ -131,7 +131,6 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
         Key: `quarantine/${uid}/${file}`,
         Body: bytes,
         ContentType: image.contentType,
-        Metadata: { "resident-id": session.residentId },
       }),
     );
 

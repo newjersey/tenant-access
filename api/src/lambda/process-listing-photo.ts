@@ -45,11 +45,11 @@ const FORMATS = {
 // A no-op when the key is already there, so a redelivered event can't add it twice
 const APPEND_SQL = `
   UPDATE listings
-  SET photo_keys = CASE WHEN $3 = ANY(photo_keys) THEN photo_keys
-                        ELSE array_append(photo_keys, $3) END,
+  SET photo_keys = CASE WHEN $2 = ANY(photo_keys) THEN photo_keys
+                        ELSE array_append(photo_keys, $2) END,
       last_updated = NOW()
-  WHERE uid = $1 AND owner_resident_id = $2
-    AND ($3 = ANY(photo_keys) OR cardinality(photo_keys) < $4)
+  WHERE uid = $1 AND owner_resident_id IS NOT NULL
+    AND ($2 = ANY(photo_keys) OR cardinality(photo_keys) < $3)
 `;
 
 const s3 = new S3Client({});
@@ -102,11 +102,10 @@ export const handler = async (event: ScanResultEvent): Promise<void> => {
     console.warn(`${objectKey} is already gone, so this event was handled before`);
     return;
   }
-  const owner = object.Metadata?.["resident-id"];
   const bytes = await object.Body?.transformToByteArray();
-  const photo = owner && bytes ? await reencode(bytes, ext) : null;
-  if (!owner || !photo) {
-    console.error(`Dropping ${objectKey}: no owner, or not a ${ext} that decodes`);
+  const photo = bytes ? await reencode(bytes, ext) : null;
+  if (!photo) {
+    console.error(`Dropping ${objectKey}: not a ${ext} that decodes`);
     await s3.send(new DeleteObjectCommand(quarantined));
     return;
   }
@@ -123,14 +122,9 @@ export const handler = async (event: ScanResultEvent): Promise<void> => {
   );
 
   const pool = await getPool();
-  const { rowCount } = await pool.query(APPEND_SQL, [
-    Number(uid),
-    owner,
-    key,
-    MAX_PHOTOS_PER_LISTING,
-  ]);
+  const { rowCount } = await pool.query(APPEND_SQL, [Number(uid), key, MAX_PHOTOS_PER_LISTING]);
   if (!rowCount) {
-    // Full by now, deleted, or no longer this manager's
+    // Full by now, or deleted
     console.warn(`Dropping ${objectKey}: its listing can't take it`);
     await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
   }

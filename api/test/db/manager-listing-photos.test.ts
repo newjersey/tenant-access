@@ -103,7 +103,6 @@ describe("manager-listing-photos against a real database", () => {
       Bucket: "images-bucket",
       Key: result.json.pendingKey.replace(/^photos\//, "quarantine/"),
       ContentType: "image/jpeg",
-      Metadata: { "resident-id": residentId(1) },
     });
   });
 
