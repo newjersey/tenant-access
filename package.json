@@ -36,7 +36,9 @@
     "dev:db:reset": "npm run dev:db:reset --workspace=api",
     "build": "npm run build --workspace=app",
     "build:api": "npm run build --workspace=api",
-    "preview": "npm run preview --workspace=app"
+    "preview": "npm run preview --workspace=app",
+    "dev:all": "bash api/scripts/dev-all.sh",
+    "dev:all:reset": "bash api/scripts/dev-all.sh reset"
   },
   "keywords": [],
   "author": {
