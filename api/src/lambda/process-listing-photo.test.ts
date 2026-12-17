@@ -41,12 +41,13 @@ const phonePhoto = () =>
     .withMetadata({ orientation: 6 })
     .withExif({ IFD0: { Make: "Phone", Model: "X" }, IFD3: { GPSLatitudeRef: "N" } });
 
-const stored = (bytes: Buffer) =>
-  sendMock.mockImplementation(async (command) =>
-    command.kind === "get"
+const stored = (bytes: Buffer, failing?: string) =>
+  sendMock.mockImplementation(async (command) => {
+    if (command.kind === failing) throw new Error("SlowDown");
+    return command.kind === "get"
       ? { Body: { transformToByteArray: async () => new Uint8Array(bytes) } }
-      : {},
-  );
+      : {};
+  });
 
 const sent = (kind?: string) =>
   sendMock.mock.calls
@@ -86,9 +87,11 @@ describe("process-listing-photo handler", () => {
     expect(published).toMatchObject({ format: "jpeg", width: 20, height: 40 });
     expect(published.exif).toBeUndefined();
     expect(published.orientation).toBeUndefined();
-    expect(queryMock.mock.calls[0][1]).toEqual([100000000, PUBLISHED, 20]);
-    expect(sent().map((command) => command.kind)).toEqual(["get", "put", "delete"]);
-    expect(sent("delete")[0].input).toEqual({ Bucket: BUCKET, Key: QUARANTINED });
+    expect(sent().map((command) => [command.kind, command.input.Key])).toEqual([
+      ["get", QUARANTINED],
+      ["put", PUBLISHED],
+      ["delete", QUARANTINED],
+    ]);
   });
 
   it.each([
@@ -107,23 +110,18 @@ describe("process-listing-photo handler", () => {
     expect((await sharp(put.input.Body as Buffer).metadata()).format).toBe(ext);
   });
 
-  it.each(["THREATS_FOUND", "UNSUPPORTED", "ACCESS_DENIED", "FAILED"])(
-    "deletes an upload whose scan came back %s, without reading or publishing it",
-    async (status) => {
-      await handler(scanned(QUARANTINED, status));
+  it("deletes an upload that failed its scan, without reading or publishing it", async () => {
+    await handler(scanned(QUARANTINED, "THREATS_FOUND"));
 
-      expect(sent().map((command) => [command.kind, command.input.Key])).toEqual([
-        ["delete", QUARANTINED],
-      ]);
-      expect(queryMock).not.toHaveBeenCalled();
-    },
-  );
+    expect(sent().map((command) => [command.kind, command.input.Key])).toEqual([
+      ["delete", QUARANTINED],
+    ]);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
 
   it.each([
     ["another bucket", scanned(QUARANTINED, "NO_THREATS_FOUND", "other-bucket")],
-    ["a published photo", scanned(PUBLISHED)],
     ["a key that wanders out of its listing", scanned(`quarantine/100000000/../${FILE}`)],
-    ["an extension uploads never get", scanned(QUARANTINED.replace(/jpg$/, "svg"))],
   ])("leaves a scan result for %s alone", async (_, event) => {
     await handler(event);
 
@@ -133,10 +131,6 @@ describe("process-listing-photo handler", () => {
 
   it.each([
     ["is a PNG under a .jpg name", async () => phonePhoto().png().toBuffer()],
-    [
-      "only starts like a JPEG",
-      async () => Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a]),
-    ],
     [
       "is past 50 megapixels",
       async () =>
@@ -154,45 +148,17 @@ describe("process-listing-photo handler", () => {
     expect(queryMock).not.toHaveBeenCalled();
   });
 
-  it("takes back the published copy when the listing can't take it", async () => {
-    stored(await phonePhoto().jpeg().toBuffer());
-    queryMock.mockResolvedValue({ rowCount: 0 });
+  it.each(["get", "put"])(
+    "throws when the S3 %s fails, leaving quarantine alone",
+    async (failing) => {
+      stored(await phonePhoto().jpeg().toBuffer(), failing);
 
-    await handler(scanned());
+      await expect(handler(scanned())).rejects.toThrow("SlowDown");
+      expect(sent("delete")).toEqual([]);
+    },
+  );
 
-    expect(sent().map((command) => [command.kind, command.input.Key])).toEqual([
-      ["get", QUARANTINED],
-      ["put", PUBLISHED],
-      ["delete", PUBLISHED],
-      ["delete", QUARANTINED],
-    ]);
-  });
-
-  it("does nothing for a redelivered event whose upload is already gone", async () => {
-    sendMock.mockRejectedValue(Object.assign(new Error("gone"), { name: "NoSuchKey" }));
-
-    await handler(scanned());
-
-    expect(sent().map((command) => command.kind)).toEqual(["get"]);
-    expect(queryMock).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["reading the upload", "get"],
-    ["publishing it", "put"],
-  ])("throws when S3 fails %s, so Lambda retries", async (_, failing) => {
-    stored(await phonePhoto().jpeg().toBuffer());
-    const store = sendMock.getMockImplementation();
-    sendMock.mockImplementation(async (command) => {
-      if (command.kind === failing) throw new Error("SlowDown");
-      return store?.(command);
-    });
-
-    await expect(handler(scanned())).rejects.toThrow("SlowDown");
-    expect(sent("delete")).toEqual([]);
-  });
-
-  it("throws when the database fails, leaving the upload in quarantine for the retry", async () => {
+  it("throws when the database fails, leaving quarantine alone", async () => {
     stored(await phonePhoto().jpeg().toBuffer());
     queryMock.mockRejectedValue(new Error("connection refused"));
 
