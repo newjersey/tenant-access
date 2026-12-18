@@ -1,6 +1,6 @@
-import { makeListing } from "../src/test/makeListing";
 import { expect } from "@playwright/test";
 import content from "../src/data/content/en/search-results.json" with { type: "json" };
+import { makeListing } from "../src/test/makeListing";
 import { expectNoAxeViolations, test } from "./support";
 
 test.describe("search results page", () => {
