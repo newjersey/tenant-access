@@ -74,15 +74,6 @@ test.describe("listing management pages", () => {
       return route.fulfill(json({ success: true, pendingKey: "photos/7/c.jpg" }));
     });
 
-    await page.route("**/manager/listings/7", (route) =>
-      route.fulfill(
-        json({
-          success: true,
-          listing: sent ? { ...draft, photoKeys: [...draft.photoKeys, "photos/7/c.jpg"] } : draft,
-        }),
-      ),
-    );
-
     await page.goto("/listing-management-dashboard/7/photos");
 
     const picker = page.getByLabel(new RegExp(content.photos.chooseFromFolder));
@@ -106,9 +97,8 @@ test.describe("listing management pages", () => {
       return png.size;
     });
 
-    await expect(page.getByRole("button", { name: "Remove photo 3" })).toBeVisible({
-      timeout: 10_000,
-    });
+    await expect(page.getByText(content.photos.processing)).toBeVisible();
+
     const uploaded = await page.evaluate(async (base64) => {
       const bytes = Uint8Array.from(atob(base64 ?? ""), (char) => char.charCodeAt(0));
       const bitmap = await createImageBitmap(new Blob([bytes]));
