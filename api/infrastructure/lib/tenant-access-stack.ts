@@ -3,6 +3,9 @@ import * as apigateway from "aws-cdk-lib/aws-apigateway";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
+import * as events from "aws-cdk-lib/aws-events";
+import * as eventTargets from "aws-cdk-lib/aws-events-targets";
+import * as guardduty from "aws-cdk-lib/aws-guardduty";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as destinations from "aws-cdk-lib/aws-lambda-destinations";
@@ -63,10 +66,16 @@ export class TenantAccessStack extends cdk.Stack {
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       enforceSSL: true,
+      eventBridgeEnabled: true,
       lifecycleRules: [
         {
           id: "abort-incomplete-uploads",
           abortIncompleteMultipartUploadAfter: cdk.Duration.days(1),
+        },
+        {
+          id: "expire-quarantine",
+          prefix: "quarantine/",
+          expiration: cdk.Duration.days(1),
         },
       ],
       removalPolicy: cdk.RemovalPolicy.RETAIN,
@@ -554,8 +563,45 @@ export class TenantAccessStack extends cdk.Stack {
 
     database.connections.allowFrom(managerPhotosLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(managerPhotosLambda);
-    imagesBucket.grantPut(managerPhotosLambda, "photos/*");
+    imagesBucket.grantPut(managerPhotosLambda, "quarantine/*");
     imagesBucket.grantDelete(managerPhotosLambda, "photos/*");
+    managerPhotosLambda.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:ListBucket"],
+        resources: [imagesBucket.bucketArn],
+        conditions: { StringLike: { "s3:prefix": "quarantine/*" } },
+      }),
+    );
+
+    const photoProcessorLambda = new NodejsFunction(this, "ProcessListingPhotoFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/process-listing-photo.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(60),
+      memorySize: 2048,
+      reservedConcurrentExecutions: 5,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+        IMAGES_BUCKET_NAME: imagesBucket.bucketName,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager", "@aws-sdk/client-s3", "sharp"],
+        externalModules: ["aws-sdk", "pg-native"],
+        environment: { npm_config_os: "linux", npm_config_cpu: "x64", npm_config_libc: "glibc" },
+      },
+    });
+
+    database.connections.allowFrom(photoProcessorLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(photoProcessorLambda);
+    imagesBucket.grantRead(photoProcessorLambda, "quarantine/*");
+    imagesBucket.grantDelete(photoProcessorLambda, "quarantine/*");
+    imagesBucket.grantPut(photoProcessorLambda, "photos/*");
+    imagesBucket.grantDelete(photoProcessorLambda, "photos/*");
 
     // clientSecret comes from the ProfileNJ registration and is filled in by hand
     const authSecret = new secretsmanager.Secret(this, "AuthSecret", {
@@ -726,6 +772,7 @@ export class TenantAccessStack extends cdk.Stack {
             responseParameters: {
               "method.response.header.Content-Type": "integration.response.header.Content-Type",
               "method.response.header.Cache-Control": "'public, max-age=86400'",
+              "method.response.header.X-Content-Type-Options": "'nosniff'",
             },
           },
           { statusCode: "404", selectionPattern: "4\\d{2}" },
@@ -749,6 +796,7 @@ export class TenantAccessStack extends cdk.Stack {
             responseParameters: {
               "method.response.header.Content-Type": true,
               "method.response.header.Cache-Control": true,
+              "method.response.header.X-Content-Type-Options": true,
             },
           },
           { statusCode: "404" },
@@ -819,9 +867,127 @@ export class TenantAccessStack extends cdk.Stack {
       updateLambda,
       geocodeListingLambda,
       updateGeocodesLambda,
+      photoProcessorLambda,
     ]) {
       fn.configureAsyncInvoke({ onFailure: alertsDestination });
     }
+
+    const managedScanRuleArn = this.formatArn({
+      service: "events",
+      resource: "rule",
+      resourceName: "DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*",
+    });
+
+    const validationObjectArn = imagesBucket.arnForObjects(
+      "malware-protection-resource-validation-object",
+    );
+    const malwareScanRole = new iam.Role(this, "MalwareProtectionRole", {
+      assumedBy: new iam.ServicePrincipal("malware-protection-plan.guardduty.amazonaws.com"),
+      description: "Lets GuardDuty scan and tag uploads in the images bucket's quarantine/",
+      inlinePolicies: {
+        MalwareProtection: new iam.PolicyDocument({
+          statements: [
+            new iam.PolicyStatement({
+              actions: [
+                "events:PutRule",
+                "events:DeleteRule",
+                "events:PutTargets",
+                "events:RemoveTargets",
+              ],
+              resources: [managedScanRuleArn],
+              conditions: {
+                StringLike: {
+                  "events:ManagedBy": "malware-protection-plan.guardduty.amazonaws.com",
+                },
+              },
+            }),
+            new iam.PolicyStatement({
+              actions: ["events:DescribeRule", "events:ListTargetsByRule"],
+              resources: [managedScanRuleArn],
+            }),
+            new iam.PolicyStatement({
+              actions: ["s3:PutBucketNotification", "s3:GetBucketNotification", "s3:ListBucket"],
+              resources: [imagesBucket.bucketArn],
+            }),
+            new iam.PolicyStatement({
+              actions: ["s3:PutObject"],
+              resources: [validationObjectArn],
+            }),
+            new iam.PolicyStatement({
+              actions: [
+                "s3:GetObject",
+                "s3:GetObjectVersion",
+                "s3:PutObjectTagging",
+                "s3:GetObjectTagging",
+                "s3:PutObjectVersionTagging",
+                "s3:GetObjectVersionTagging",
+              ],
+              resources: [imagesBucket.arnForObjects("quarantine/*"), validationObjectArn],
+            }),
+          ],
+        }),
+      },
+    });
+
+    const malwareProtection = new guardduty.CfnMalwareProtectionPlan(
+      this,
+      "QuarantineMalwareProtection",
+      {
+        role: malwareScanRole.roleArn,
+        protectedResource: {
+          s3Bucket: { bucketName: imagesBucket.bucketName, objectPrefixes: ["quarantine/"] },
+        },
+        actions: { tagging: { status: "ENABLED" } },
+      },
+    );
+
+    const scanResults = {
+      source: ["aws.guardduty"],
+      detailType: ["GuardDuty Malware Protection Object Scan Result"],
+    };
+
+    new events.Rule(this, "PublishScannedPhotosRule", {
+      description:
+        "Hands every quarantine scan result to the processor, which publishes or deletes",
+      eventPattern: {
+        ...scanResults,
+        detail: { s3ObjectDetails: { bucketName: [imagesBucket.bucketName] } },
+      },
+      targets: [new eventTargets.LambdaFunction(photoProcessorLambda)],
+    });
+
+    new events.Rule(this, "RejectedUploadAlertsRule", {
+      description: "Emails the alert address when a scan rejects an upload",
+      eventPattern: {
+        ...scanResults,
+        detail: {
+          s3ObjectDetails: { bucketName: [imagesBucket.bucketName] },
+          scanResultDetails: { scanResultStatus: events.Match.anythingBut("NO_THREATS_FOUND") },
+        },
+      },
+      targets: [
+        new eventTargets.SnsTopic(alertsTopic, {
+          message: events.RuleTargetInput.fromText(
+            `GuardDuty rejected listing photo upload ${events.EventField.fromPath(
+              "$.detail.s3ObjectDetails.objectKey",
+            )}: ${events.EventField.fromPath("$.detail.scanResultDetails.scanResultStatus")}`,
+          ),
+        }),
+      ],
+    });
+
+    new events.Rule(this, "MalwareProtectionStatusAlertsRule", {
+      description: "Emails the alert address when GuardDuty can't protect the images bucket",
+      eventPattern: {
+        source: ["aws.guardduty"],
+        detailType: [
+          ...events.Match.equalsIgnoreCase("GuardDuty Malware Protection Resource Status Warning"),
+          ...events.Match.equalsIgnoreCase("GuardDuty Malware Protection Resource Status Error"),
+        ],
+        resources: [malwareProtection.attrArn],
+      },
+      targets: [new eventTargets.SnsTopic(alertsTopic)],
+    });
 
     dataBucket.addEventNotification(
       s3.EventType.OBJECT_CREATED,

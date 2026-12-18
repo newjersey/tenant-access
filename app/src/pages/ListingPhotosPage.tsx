@@ -3,7 +3,7 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { authUrl } from "@/clients/auth";
 import {
   deletePhoto,
-  MAX_PHOTO_BYTES,
+  MAX_ORIGINAL_BYTES,
   MAX_PHOTOS_PER_LISTING,
   PHOTO_TYPES,
   PhotoRejectedError,
@@ -27,7 +27,7 @@ const signIn = (returnTo: string) =>
 const precheck = (file: File, count: number): PhotoRejection | null => {
   if (count >= MAX_PHOTOS_PER_LISTING) return "tooMany";
   if (!PHOTO_TYPES.includes(file.type)) return "wrongType";
-  if (file.size > MAX_PHOTO_BYTES) return "tooLarge";
+  if (file.size > MAX_ORIGINAL_BYTES) return "tooLarge";
   return null;
 };
 
@@ -40,6 +40,7 @@ function ListingPhotosPage() {
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [processing, setProcessing] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,10 +69,10 @@ function ListingPhotosPage() {
         continue;
       }
       try {
-        const keys = await uploadPhoto(listingUid, file);
-        if (!keys) return signIn(pathname);
-        setPhotoKeys(keys);
-        count = keys.length;
+        const key = await uploadPhoto(listingUid, file);
+        if (!key) return signIn(pathname);
+        setProcessing(true);
+        count += 1;
       } catch (error) {
         const message =
           error instanceof PhotoRejectedError ? text.rejected[error.reason] : text.uploadError;
@@ -146,6 +147,7 @@ function ListingPhotosPage() {
       <p className="usa-hint">{text.limits}</p>
 
       {busy && <p role="status">{text.working}</p>}
+      {processing && <p role="status">{text.processing}</p>}
       {problems.map((problem) => (
         <Alert key={problem} type="error" slim>
           {problem}

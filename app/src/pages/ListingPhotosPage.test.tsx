@@ -6,8 +6,12 @@ import content from "@/data/content/en/listing-management.json";
 import { makeListing } from "@/test/makeListing";
 import ListingPhotosPage from "./ListingPhotosPage";
 
+const { resizePhotoMock } = vi.hoisted(() => ({ resizePhotoMock: vi.fn() }));
+vi.mock("@/utils/resizePhoto", () => ({ resizePhoto: resizePhotoMock }));
+
 const text = content.photos;
 const assign = vi.fn();
+const RESIZED = new Blob(["resized"], { type: "image/jpeg" });
 
 const PATH = "/listing-management-dashboard/100000000/photos";
 const SIGN_IN = "/auth/login?returnTo=%2Flisting-management-dashboard%2F100000000%2Fphotos";
@@ -20,6 +24,13 @@ const listing = (photoKeys: string[] = []) => ({
     listing: { ...makeListing({ uid: 100000000, address: "1 Sample St" }), photoKeys },
   }),
 });
+
+const accepted = (pendingKey = KEY) => ({
+  ok: true,
+  status: 202,
+  json: async () => ({ success: true, pendingKey }),
+});
+
 const keys = (photoKeys: string[]) => ({
   ok: true,
   status: 200,
@@ -58,6 +69,7 @@ const upload = async (...files: File[]) =>
 describe("ListingPhotosPage", () => {
   beforeEach(() => {
     vi.stubGlobal("location", { ...window.location, assign });
+    resizePhotoMock.mockResolvedValue(RESIZED);
   });
 
   afterEach(() => {
@@ -94,48 +106,84 @@ describe("ListingPhotosPage", () => {
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(SIGN_IN));
   });
 
-  it("uploads a chosen photo and shows it", async () => {
-    mockFetch(listing(), { ok: true, status: 201, json: async () => ({ photoKeys: [KEY] }) });
+  it("uploads a chosen photo and says it's being checked", async () => {
+    mockFetch(listing(), accepted());
     renderPage();
-    const file = jpeg();
+    const file = new File([new Uint8Array(10)], "patio.png", { type: "image/png" });
 
     await upload(file);
 
-    expect(await screen.findByRole("img", { name: "Listing photo 1" })).toBeInTheDocument();
+    expect(await screen.findByText(text.processing)).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(resizePhotoMock).toHaveBeenCalledWith(file);
     expect(fetch).toHaveBeenLastCalledWith("/manager/listings/100000000/photos", {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "image/jpeg" },
-      body: file,
+      body: RESIZED,
     });
   });
 
+  it("accepts a photo over the API's size limit, since it's resized before sending", async () => {
+    mockFetch(listing(), accepted());
+    renderPage();
+
+    await upload(jpeg("huge.jpg", 4 * 1024 * 1024 + 1));
+
+    expect(await screen.findByText(text.processing)).toBeInTheDocument();
+    expect(fetch).toHaveBeenLastCalledWith(
+      "/manager/listings/100000000/photos",
+      expect.objectContaining({ body: RESIZED }),
+    );
+  });
+
+  it("turns away a photo over 20 MB, without decoding or sending it", async () => {
+    mockFetch(listing());
+    renderPage();
+
+    await upload(jpeg("enormous.jpg", 20 * 1024 * 1024 + 1));
+
+    expect(
+      await screen.findByText(text.rejected.tooLarge.replace("{name}", "enormous.jpg")),
+    ).toBeInTheDocument();
+    expect(resizePhotoMock).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("turns away a file that won't decode as an image, without sending it", async () => {
+    mockFetch(listing());
+    resizePhotoMock.mockRejectedValueOnce(new DOMException("bad image", "InvalidStateError"));
+    renderPage();
+
+    await upload(jpeg("corrupt.jpg"));
+
+    expect(
+      await screen.findByText(text.rejected.wrongType.replace("{name}", "corrupt.jpg")),
+    ).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("uploads a dropped photo", async () => {
-    mockFetch(listing(), { ok: true, status: 201, json: async () => ({ photoKeys: [KEY] }) });
+    mockFetch(listing(), accepted());
     renderPage();
     const dropzone = (await fileInput()).closest("label") as HTMLLabelElement;
 
     fireEvent.dragOver(dropzone);
     fireEvent.drop(dropzone, { dataTransfer: { files: [jpeg()] } });
 
-    expect(await screen.findByRole("img", { name: "Listing photo 1" })).toBeInTheDocument();
+    expect(await screen.findByText(text.processing)).toBeInTheDocument();
   });
 
-  it("turns away files the API would refuse, without sending them", async () => {
+  it("turns away a type the API would refuse, without sending it", async () => {
     mockFetch(listing());
     renderPage();
 
-    await upload(
-      new File(["gif"], "spin.gif", { type: "image/gif" }),
-      jpeg("huge.jpg", 4 * 1024 * 1024 + 1),
-    );
+    await upload(new File(["gif"], "spin.gif", { type: "image/gif" }));
 
     expect(
       await screen.findByText(text.rejected.wrongType.replace("{name}", "spin.gif")),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(text.rejected.tooLarge.replace("{name}", "huge.jpg")),
-    ).toBeInTheDocument();
+    expect(resizePhotoMock).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 

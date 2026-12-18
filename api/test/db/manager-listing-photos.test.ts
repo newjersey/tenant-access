@@ -22,7 +22,7 @@ const { handler } = await import("../../src/lambda/manager-listing-photos.js");
 
 const UID = 100000000;
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
-const PHOTO_KEY = /^photos\/100000000\/[0-9a-f-]{36}\.jpg$/;
+const PENDING_KEY = /^photos\/100000000\/[0-9a-f-]{36}\.jpg$/;
 
 let db: Client;
 
@@ -89,20 +89,19 @@ async function call(
 const sentCommands = () => sendMock.mock.calls.map(([command]) => command);
 
 describe("manager-listing-photos against a real database", () => {
-  it("stores an upload under a random name and appends it to the listing", async () => {
+  it("quarantines an upload, leaving the listing's photos as they were", async () => {
     const token = await signIn(1);
     await ownDraft(1);
 
     const result = await call("POST", { token, body: JPEG });
 
-    expect(result.statusCode).toBe(201);
-    expect(result.json.photoKeys).toEqual([expect.stringMatching(PHOTO_KEY)]);
-    expect(await storedKeys()).toEqual(result.json.photoKeys);
-    const [put] = sentCommands();
-    expect(put).toBeInstanceOf(PutObjectCommand);
-    expect(put.input).toMatchObject({
+    expect(result.statusCode).toBe(202);
+    expect(result.json.pendingKey).toMatch(PENDING_KEY);
+    expect(await storedKeys()).toEqual([]);
+    const put = sentCommands().find((command) => command instanceof PutObjectCommand);
+    expect(put?.input).toMatchObject({
       Bucket: "images-bucket",
-      Key: result.json.photoKeys[0],
+      Key: result.json.pendingKey.replace(/^photos\//, "quarantine/"),
       ContentType: "image/jpeg",
     });
   });
@@ -116,8 +115,9 @@ describe("manager-listing-photos against a real database", () => {
 
     const result = await call("POST", { token, body });
 
-    expect(result.json.photoKeys[0]).toMatch(new RegExp(`\\.${ext}$`));
-    expect(sentCommands()[0].input.ContentType).toBe(contentType);
+    expect(result.json.pendingKey).toMatch(new RegExp(`\\.${ext}$`));
+    const put = sentCommands().find((command) => command instanceof PutObjectCommand);
+    expect(put?.input.ContentType).toBe(contentType);
   });
 
   it.each([
@@ -157,36 +157,10 @@ describe("manager-listing-photos against a real database", () => {
     expect(sendMock).not.toHaveBeenCalled();
   });
 
-  it("gives the last slot to one of two racing uploads, deleting the loser's object", async () => {
-    const token = await signIn(1);
-    await ownDraft(
-      1,
-      Array.from({ length: 19 }, (_, i) => `photos/${UID}/${i}.jpg`),
-    );
-    // A slow put lets both uploads pass the count check before either appends
-    sendMock.mockImplementation((command) =>
-      command instanceof PutObjectCommand
-        ? new Promise((resolve) => setTimeout(resolve, 100))
-        : Promise.resolve({}),
-    );
-
-    const results = await Promise.all([
-      call("POST", { token, body: JPEG }),
-      call("POST", { token, body: JPEG }),
-    ]);
-
-    expect(results.map((result) => result.statusCode).sort()).toEqual([201, 409]);
-    expect(await storedKeys()).toHaveLength(20);
-    const deleted = sentCommands().filter((command) => command instanceof DeleteObjectCommand);
-    expect(deleted).toHaveLength(1);
-    expect(await storedKeys()).not.toContain(deleted[0].input.Key);
-  });
-
   it("removes a photo from the listing and from S3", async () => {
     const token = await signIn(1);
-    await ownDraft(1);
-    const [key] = (await call("POST", { token, body: JPEG })).json.photoKeys;
-    sendMock.mockClear();
+    const key = `photos/${UID}/0b9f3c1e-8d2a-4c6b-9e1f-2a3b4c5d6e7f.jpg`;
+    await ownDraft(1, [key]);
 
     const result = await call("DELETE", { token, file: key.split("/")[2] });
 

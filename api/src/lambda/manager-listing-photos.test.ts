@@ -21,6 +21,10 @@ vi.mock("@aws-sdk/client-s3", () => ({
     kind = "delete";
     constructor(public input: Record<string, unknown>) {}
   },
+  ListObjectsV2Command: class {
+    kind = "list";
+    constructor(public input: Record<string, unknown>) {}
+  },
 }));
 
 const ORIGIN = "https://app.example.gov";
@@ -61,11 +65,9 @@ const call = async (
 // Answers each query by what it does, so tests only spell out what they care about
 const mockQueries = ({
   count = [{ count: 0 }] as unknown[],
-  append = [{ photoKeys: [KEY] }] as unknown[],
   remove = [{ photoKeys: [] }] as unknown[],
 } = {}) =>
   queryMock.mockImplementation(async (sql: string) => {
-    if (sql.includes("array_append")) return { rows: append };
     if (sql.includes("array_remove")) return { rows: remove };
     return { rows: count };
   });
@@ -106,23 +108,22 @@ describe("manager-listing-photos handler", () => {
     });
   });
 
-  it("stores an upload under a random name in the bucket, then appends its key", async () => {
-    mockQueries({ append: [{ photoKeys: ["photos/100000000/old.jpg", KEY] }] });
-
+  it("quarantines an upload under a random name, publishing nothing", async () => {
     const result = await call("POST", { body: JPEG });
 
-    expect(result.statusCode).toBe(201);
-    expect(result.json).toEqual({ success: true, photoKeys: ["photos/100000000/old.jpg", KEY] });
+    expect(result.statusCode).toBe(202);
     const [put] = sent("put");
     expect(put.input).toEqual({
       Bucket: "images-bucket",
-      Key: expect.stringMatching(/^photos\/100000000\/[0-9a-f-]{36}\.jpg$/),
+      Key: expect.stringMatching(/^quarantine\/100000000\/[0-9a-f-]{36}\.jpg$/),
       Body: JPEG,
       ContentType: "image/jpeg",
-      CacheControl: "public, max-age=31536000, immutable",
     });
-    const append = queryMock.mock.calls.find(([sql]) => sql.includes("array_append"));
-    expect(append?.[1]).toEqual([100000000, RESIDENT_ID, put.input.Key, 20]);
+    expect(result.json).toEqual({
+      success: true,
+      pendingKey: (put.input.Key as string).replace(/^quarantine\//, "photos/"),
+    });
+    expect(queryMock).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -158,15 +159,17 @@ describe("manager-listing-photos handler", () => {
     expect(sendMock).not.toHaveBeenCalled();
   });
 
-  it("deletes its own object when another upload takes the last slot first", async () => {
-    mockQueries({ count: [{ count: 19 }], append: [] });
+  it("counts uploads still in quarantine toward the 20, without storing another", async () => {
+    mockQueries({ count: [{ count: 18 }] });
+    sendMock.mockResolvedValueOnce({ KeyCount: 2 });
 
     const result = await call("POST", { body: JPEG });
 
     expect(result.statusCode).toBe(409);
-    expect(sent("delete").map((command) => command.input)).toEqual([
-      { Bucket: "images-bucket", Key: sent("put")[0].input.Key },
+    expect(sent("list").map((command) => command.input)).toEqual([
+      { Bucket: "images-bucket", Prefix: "quarantine/100000000/", MaxKeys: 20 },
     ]);
+    expect(sent("put")).toEqual([]);
   });
 
   it("removes a photo from the listing, then from the bucket", async () => {

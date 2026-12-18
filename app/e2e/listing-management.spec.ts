@@ -14,8 +14,9 @@ const published = {
   missingFields: [],
 };
 
+const json = (body: unknown) => ({ contentType: "application/json", body: JSON.stringify(body) });
+
 async function mockManagerApi(page: Page) {
-  const json = (body: unknown) => ({ contentType: "application/json", body: JSON.stringify(body) });
   await page.route("**/auth/session", (route) =>
     route.fulfill(json({ signedIn: true, email: "pat@example.com" })),
   );
@@ -64,6 +65,52 @@ test.describe("listing management pages", () => {
     await page.goto("/listing-management-dashboard/7/photos");
     await expect(page.getByRole("button", { name: "Remove photo 2" })).toBeVisible();
     await expectNoAxeViolations(page);
+  });
+
+  test("photos step turns a photo over 4 MB into a JPEG the API will take", async ({ page }) => {
+    let sent: string | null = null; // base64, as the upload arrived
+    await page.route("**/manager/listings/7/photos", (route) => {
+      sent = route.request().postDataBuffer()?.toString("base64") ?? null;
+      return route.fulfill(json({ success: true, pendingKey: "photos/7/c.jpg" }));
+    });
+
+    await page.goto("/listing-management-dashboard/7/photos");
+
+    const picker = page.getByLabel(new RegExp(content.photos.chooseFromFolder));
+    const originalBytes = await picker.evaluate(async (input) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 2400;
+      canvas.height = 1800;
+      const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+      const noise = context.createImageData(2400, 1800);
+      for (let i = 0; i < noise.data.length; i++) {
+        noise.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+      }
+      context.putImageData(noise, 0, 0);
+      const png = await new Promise<Blob>((resolve) =>
+        canvas.toBlob((blob) => resolve(blob as Blob), "image/png"),
+      );
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([png], "big.png", { type: "image/png" }));
+      (input as HTMLInputElement).files = transfer.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      return png.size;
+    });
+
+    await expect(page.getByText(content.photos.processing)).toBeVisible();
+
+    const uploaded = await page.evaluate(async (base64) => {
+      const bytes = Uint8Array.from(atob(base64 ?? ""), (char) => char.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes]));
+      return {
+        magic: [...bytes.subarray(0, 3)],
+        fits: bytes.length <= 4 * 1024 * 1024,
+        width: bitmap.width,
+        height: bitmap.height,
+      };
+    }, sent);
+    expect(originalBytes).toBeGreaterThan(4 * 1024 * 1024);
+    expect(uploaded).toEqual({ magic: [0xff, 0xd8, 0xff], fits: true, width: 2400, height: 1800 });
   });
 
   test("submit step renders without accessibility violations", async ({ page }) => {
