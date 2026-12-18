@@ -131,7 +131,7 @@ describe("process-listing-photo against a real database", () => {
     expect(deleted()).not.toContain(`photos/${UID}/${file(1)}`);
   });
 
-  it("drops an upload that arrives after the listing filled up, taking back its copy", async () => {
+  it("drops an upload that arrives after the listing filled up, deleting the copy it already published", async () => {
     const full = Array.from({ length: 20 }, (_, i) => `photos/${UID}/${i}.jpg`);
     await ownDraft(full);
     quarantine();
