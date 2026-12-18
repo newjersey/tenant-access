@@ -18,10 +18,6 @@ import { nextPath, previousPath } from "@/utils/listingSteps";
 import "@/pages/ListingPhotosPage.css";
 
 const text = content.photos;
-const POLL_MS = 3_000;
-const GIVE_UP_MS = 90_000;
-
-type Pending = { key: string; giveUpAt: number };
 
 type Load = { status: "loading" | "notFound" | "error" } | { status: "ready"; address: string };
 
@@ -44,7 +40,7 @@ function ListingPhotosPage() {
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [pending, setPending] = useState<Pending[]>([]);
+  const [processing, setProcessing] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -61,35 +57,11 @@ function ListingPhotosPage() {
     return () => controller.abort();
   }, [listingUid, pathname]);
 
-  useEffect(() => {
-    if (pending.length === 0) return;
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      const listing = await getMyListing(listingUid, controller.signal).catch(() => undefined);
-      if (controller.signal.aborted) return;
-      if (listing === null) return signIn(pathname);
-      const published = listing?.photoKeys ?? [];
-      if (listing) setPhotoKeys(published);
-
-      const waiting = pending.filter((upload) => !published.includes(upload.key));
-      const now = Date.now();
-      if (waiting.some((upload) => upload.giveUpAt <= now)) {
-        setProblems((found) => (found.includes(text.notAdded) ? found : [...found, text.notAdded]));
-      }
-      setPending(waiting.filter((upload) => upload.giveUpAt > now));
-    }, POLL_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [pending, listingUid, pathname]);
-
   // One at a time, so each file's result is clear and the count stays accurate
   const upload = async (files: File[]) => {
     setBusy(true);
     const found: string[] = [];
-    const added: Pending[] = [];
-    let count = photoKeys.length + pending.length;
+    let count = photoKeys.length;
     for (const file of files) {
       const rejection = precheck(file, count);
       if (rejection) {
@@ -99,7 +71,7 @@ function ListingPhotosPage() {
       try {
         const key = await uploadPhoto(listingUid, file);
         if (!key) return signIn(pathname);
-        added.push({ key, giveUpAt: Date.now() + GIVE_UP_MS });
+        setProcessing(true);
         count += 1;
       } catch (error) {
         const message =
@@ -108,7 +80,6 @@ function ListingPhotosPage() {
       }
     }
     setProblems(found);
-    if (added.length) setPending((waiting) => [...waiting, ...added]);
     setBusy(false);
   };
 
@@ -176,7 +147,7 @@ function ListingPhotosPage() {
       <p className="usa-hint">{text.limits}</p>
 
       {busy && <p role="status">{text.working}</p>}
-      {pending.length > 0 && <p role="status">{text.processing}</p>}
+      {processing && <p role="status">{text.processing}</p>}
       {problems.map((problem) => (
         <Alert key={problem} type="error" slim>
           {problem}

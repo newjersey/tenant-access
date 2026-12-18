@@ -64,8 +64,7 @@
     "dropzone": "Drag files here or",
     "chooseFromFolder": "choose from folder",
     "working": "Saving your photos…",
-    "processing": "Processing your new photos. They'll appear here in a moment.",
-    "notAdded": "Some photos couldn't be added. If one is missing, try uploading it again or use a different file.",
+    "processing": "Processing your new photos. Reload this page in a minute to see them.",
     "limits": "JPEG, PNG, or WebP, up to 20 MB each. Up to 20 photos per listing.",
     "rejected": {
       "tooLarge": "{name} is larger than 20 MB.",

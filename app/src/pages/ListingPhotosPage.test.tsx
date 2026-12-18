@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -187,23 +187,6 @@ describe("ListingPhotosPage", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("counts photos still being checked toward the 20", async () => {
-    mockFetch(
-      listing(Array.from({ length: 19 }, (_, i) => `photos/100000000/${i}.jpg`)),
-      accepted(),
-    );
-    renderPage();
-
-    await upload(jpeg("first.jpg"));
-    await screen.findByText(text.processing);
-    await upload(jpeg("second.jpg"));
-
-    expect(
-      await screen.findByText(text.rejected.tooMany.replace("{name}", "second.jpg")),
-    ).toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledTimes(2);
-  });
-
   it("won't send a photo past the 20th", async () => {
     mockFetch(listing(Array.from({ length: 20 }, (_, i) => `photos/100000000/${i}.jpg`)));
     renderPage();
@@ -276,72 +259,5 @@ describe("ListingPhotosPage", () => {
     await userEvent.click(await screen.findByRole("link", { name: text.continue }));
 
     expect(router.state.location.pathname).toBe("/listing-management-dashboard/100000000/submit");
-  });
-
-  describe("once an upload is in", () => {
-    beforeEach(() => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-    });
-
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    // Inside act, so each check's re-render (and the next check it schedules) lands first
-    const nextCheck = () => act(() => vi.advanceTimersByTimeAsync(3_000));
-
-    const uploaded = async (...later: Partial<Response>[]) => {
-      mockFetch(listing(), accepted(), ...later);
-      renderPage();
-      await upload(jpeg());
-      await screen.findByText(text.processing);
-    };
-
-    it("looks again until the photo has been published, then shows it", async () => {
-      await uploaded(listing([]), listing([KEY]));
-
-      await nextCheck();
-      expect(screen.getByText(text.processing)).toBeInTheDocument();
-      await nextCheck();
-
-      expect(await screen.findByRole("img", { name: "Listing photo 1" })).toBeInTheDocument();
-      expect(screen.queryByText(text.processing)).not.toBeInTheDocument();
-      expect(fetch).toHaveBeenLastCalledWith("/manager/listings/100000000", {
-        credentials: "include",
-        signal: expect.any(AbortSignal),
-      });
-    });
-
-    it("keeps looking past a failed check", async () => {
-      await uploaded({ ok: false, status: 500 }, listing([KEY]));
-
-      await nextCheck();
-      await nextCheck();
-
-      expect(await screen.findByRole("img", { name: "Listing photo 1" })).toBeInTheDocument();
-    });
-
-    it("gives up after a while, without saying why, and stops looking", async () => {
-      await uploaded();
-      vi.mocked(fetch).mockResolvedValue(listing([]) as Response);
-
-      for (let check = 0; check < 29; check++) await nextCheck();
-      expect(screen.queryByText(text.notAdded)).not.toBeInTheDocument();
-      await nextCheck(); // 90 seconds in
-
-      expect(await screen.findByText(text.notAdded)).toBeInTheDocument();
-      expect(screen.queryByText(text.processing)).not.toBeInTheDocument();
-      const checks = vi.mocked(fetch).mock.calls.length;
-      await nextCheck();
-      expect(fetch).toHaveBeenCalledTimes(checks);
-    });
-
-    it("sends a manager whose session lapsed while processing to sign in", async () => {
-      await uploaded({ ok: false, status: 401 });
-
-      await nextCheck();
-
-      await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(SIGN_IN));
-    });
   });
 });
