@@ -97,29 +97,20 @@ const published = () =>
     .map((command) => command.input.Key);
 
 describe("process-listing-photo against a real database", () => {
-  it("appends a clean upload to its listing and empties quarantine", async () => {
+  it.each([
+    ["jpg", (image: Sharp) => image.jpeg()],
+    ["png", (image: Sharp) => image.png()],
+    ["webp", (image: Sharp) => image.webp()],
+  ])("appends a clean %s to its listing as a WebP and empties quarantine", async (ext, encode) => {
     await ownDraft([`photos/${UID}/old.jpg`]);
-    quarantine();
+    quarantine(await encode(sharp(jpeg)).toBuffer());
+    const quarantined = `quarantine/${UID}/${file(1).replace(/jpg$/, ext)}`;
 
-    await handler(scanned());
+    await handler(scanned(1, "NO_THREATS_FOUND", quarantined));
 
     expect(await storedKeys()).toEqual([`photos/${UID}/old.jpg`, photo(1)]);
     expect(published()).toEqual([photo(1)]);
-    expect(deleted()).toEqual([`quarantine/${UID}/${file(1)}`]);
-  });
-
-  it.each([
-    // should jpg be tested here too?
-    ["png", (image: Sharp) => image.png()],
-    ["webp", (image: Sharp) => image.webp()],
-  ])("publishes a %s as a WebP", async (ext, encode) => {
-    await ownDraft();
-    quarantine(await encode(sharp(jpeg)).toBuffer());
-    const name = file(1).replace(/jpg$/, ext);
-
-    await handler(scanned(1, "NO_THREATS_FOUND", `quarantine/${UID}/${name}`));
-
-    expect(await storedKeys()).toEqual([photo(1)]);
+    expect(deleted()).toEqual([quarantined]);
   });
 
   it("adds a photo once, even when its event is delivered twice", async () => {
