@@ -22,7 +22,7 @@ const { handler } = await import("../../src/lambda/manager-listing-photos.js");
 
 const UID = 100000000;
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
-const PENDING_KEY = /^photos\/100000000\/[0-9a-f-]{36}\.jpg$/;
+const PENDING_KEY = /^photos\/100000000\/[0-9a-f-]{36}\.webp$/;
 
 let db: Client;
 
@@ -101,7 +101,7 @@ describe("manager-listing-photos against a real database", () => {
     const put = sentCommands().find((command) => command instanceof PutObjectCommand);
     expect(put?.input).toMatchObject({
       Bucket: "images-bucket",
-      Key: result.json.pendingKey.replace(/^photos\//, "quarantine/"),
+      Key: result.json.pendingKey.replace(/^photos\//, "quarantine/").replace(/webp$/, "jpg"),
       ContentType: "image/jpeg",
     });
   });
@@ -113,10 +113,10 @@ describe("manager-listing-photos against a real database", () => {
     const token = await signIn(1);
     await ownDraft(1);
 
-    const result = await call("POST", { token, body });
+     await call("POST", { token, body });
 
-    expect(result.json.pendingKey).toMatch(new RegExp(`\\.${ext}$`));
     const put = sentCommands().find((command) => command instanceof PutObjectCommand);
+    expect(put?.input.Key).toMatch(new RegExp(`\\.${ext}$`));
     expect(put?.input.ContentType).toBe(contentType);
   });
 

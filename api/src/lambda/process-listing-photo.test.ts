@@ -22,9 +22,10 @@ vi.mock("@aws-sdk/client-s3", () => {
 });
 
 const BUCKET = "images-bucket";
-const FILE = "0b9f3c1e-8d2a-4c6b-9e1f-2a3b4c5d6e7f.jpg";
+const ID = "0b9f3c1e-8d2a-4c6b-9e1f-2a3b4c5d6e7f";
+const FILE = `${ID}.jpg`;
 const QUARANTINED = `quarantine/100000000/${FILE}`;
-const PUBLISHED = `photos/100000000/${FILE}`;
+const PUBLISHED = `photos/100000000/${ID}.webp`;
 
 const scanned = (
   objectKey = QUARANTINED,
@@ -80,11 +81,11 @@ describe("process-listing-photo handler", () => {
     expect(put.input).toMatchObject({
       Bucket: BUCKET,
       Key: PUBLISHED,
-      ContentType: "image/jpeg",
+      ContentType: "image/webp",
       CacheControl: "public, max-age=31536000, immutable",
     });
     const published = await sharp(put.input.Body as Buffer).metadata();
-    expect(published).toMatchObject({ format: "jpeg", width: 20, height: 40 });
+    expect(published).toMatchObject({ format: "webp", width: 20, height: 40 });
     expect(published.exif).toBeUndefined();
     expect(published.orientation).toBeUndefined();
     expect(sent().map((command) => [command.kind, command.input.Key])).toEqual([
@@ -95,19 +96,17 @@ describe("process-listing-photo handler", () => {
   });
 
   it.each([
-    ["png", "image/png", (image: Sharp) => image.png()],
-    ["webp", "image/webp", (image: Sharp) => image.webp()],
-  ])("keeps a %s a %s", async (ext, contentType, encode) => {
+    // ["jpeg", (image: Sharp) => image.jpeg()],  should this be here too?
+    ["png", (image: Sharp) => image.png()],
+    ["webp", (image: Sharp) => image.webp()],
+  ])("publishes a %s as a WebP", async (ext, encode) => {
     stored(await encode(phonePhoto()).toBuffer());
 
     await handler(scanned(QUARANTINED.replace(/jpg$/, ext)));
 
     const [put] = sent("put");
-    expect(put.input).toMatchObject({
-      Key: PUBLISHED.replace(/jpg$/, ext),
-      ContentType: contentType,
-    });
-    expect((await sharp(put.input.Body as Buffer).metadata()).format).toBe(ext);
+    expect(put.input).toMatchObject({ Key: PUBLISHED, ContentType: "image/webp" });
+    expect((await sharp(put.input.Body as Buffer).metadata()).format).toBe("webp");
   });
 
   it("deletes an upload that failed its scan, without reading or publishing it", async () => {
