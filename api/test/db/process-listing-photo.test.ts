@@ -22,6 +22,7 @@ const { handler } = await import("../../src/lambda/process-listing-photo.js");
 const UID = 100000000;
 const OWNER = "00000000-0000-4000-8000-000000000001";
 const file = (n: number) => `0b9f3c1e-8d2a-4c6b-9e1f-2a3b4c5d6e7${n}.jpg`;
+const photo = (n: number) => `photos/${UID}/${file(n).replace(/jpg$/, "webp")}`;
 
 let db: Client;
 let jpeg: Buffer;
@@ -96,28 +97,20 @@ const published = () =>
     .map((command) => command.input.Key);
 
 describe("process-listing-photo against a real database", () => {
-  it("appends a clean upload to its listing and empties quarantine", async () => {
-    await ownDraft([`photos/${UID}/old.jpg`]);
-    quarantine();
-
-    await handler(scanned());
-
-    expect(await storedKeys()).toEqual([`photos/${UID}/old.jpg`, `photos/${UID}/${file(1)}`]);
-    expect(published()).toEqual([`photos/${UID}/${file(1)}`]);
-    expect(deleted()).toEqual([`quarantine/${UID}/${file(1)}`]);
-  });
-
   it.each([
+    ["jpg", (image: Sharp) => image.jpeg()],
     ["png", (image: Sharp) => image.png()],
     ["webp", (image: Sharp) => image.webp()],
-  ])("publishes a %s as one", async (ext, encode) => {
-    await ownDraft();
+  ])("appends a clean %s to its listing as a WebP and empties quarantine", async (ext, encode) => {
+    await ownDraft([`photos/${UID}/old.jpg`]);
     quarantine(await encode(sharp(jpeg)).toBuffer());
-    const name = file(1).replace(/jpg$/, ext);
+    const quarantined = `quarantine/${UID}/${file(1).replace(/jpg$/, ext)}`;
 
-    await handler(scanned(1, "NO_THREATS_FOUND", `quarantine/${UID}/${name}`));
+    await handler(scanned(1, "NO_THREATS_FOUND", quarantined));
 
-    expect(await storedKeys()).toEqual([`photos/${UID}/${name}`]);
+    expect(await storedKeys()).toEqual([`photos/${UID}/old.jpg`, photo(1)]);
+    expect(published()).toEqual([photo(1)]);
+    expect(deleted()).toEqual([quarantined]);
   });
 
   it("adds a photo once, even when its event is delivered twice", async () => {
@@ -127,8 +120,8 @@ describe("process-listing-photo against a real database", () => {
     await Promise.all([handler(scanned()), handler(scanned())]);
     await handler(scanned());
 
-    expect(await storedKeys()).toEqual([`photos/${UID}/${file(1)}`]);
-    expect(deleted()).not.toContain(`photos/${UID}/${file(1)}`);
+    expect(await storedKeys()).toEqual([photo(1)]);
+    expect(deleted()).not.toContain(photo(1));
   });
 
   it("drops an upload that arrives after the listing filled up, deleting the copy it already published", async () => {
@@ -139,7 +132,7 @@ describe("process-listing-photo against a real database", () => {
     await handler(scanned());
 
     expect(await storedKeys()).toEqual(full);
-    expect(deleted()).toEqual([`photos/${UID}/${file(1)}`, `quarantine/${UID}/${file(1)}`]);
+    expect(deleted()).toEqual([photo(1), `quarantine/${UID}/${file(1)}`]);
   });
 
   it("gives the last slot to just one of two uploads finishing together", async () => {
@@ -150,8 +143,8 @@ describe("process-listing-photo against a real database", () => {
 
     const keys = await storedKeys();
     expect(keys).toHaveLength(20);
-    const loser = [file(1), file(2)].find((name) => !keys.includes(`photos/${UID}/${name}`));
-    expect(deleted()).toContain(`photos/${UID}/${loser}`);
+    const loser = [1, 2].find((n) => !keys.includes(photo(n))) as number;
+    expect(deleted()).toContain(photo(loser));
   });
 
   it("won't add a photo to a scraped listing", async () => {
@@ -162,7 +155,7 @@ describe("process-listing-photo against a real database", () => {
     await handler(scanned());
 
     expect(await storedKeys()).toEqual([]);
-    expect(deleted()).toEqual([`photos/${UID}/${file(1)}`, `quarantine/${UID}/${file(1)}`]);
+    expect(deleted()).toEqual([photo(1), `quarantine/${UID}/${file(1)}`]);
   });
 
   it("deletes what failed its scan or isn't the JPEG it claims, never touching the listing", async () => {

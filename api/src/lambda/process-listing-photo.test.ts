@@ -22,9 +22,10 @@ vi.mock("@aws-sdk/client-s3", () => {
 });
 
 const BUCKET = "images-bucket";
-const FILE = "0b9f3c1e-8d2a-4c6b-9e1f-2a3b4c5d6e7f.jpg";
+const ID = "0b9f3c1e-8d2a-4c6b-9e1f-2a3b4c5d6e7f";
+const FILE = `${ID}.jpg`;
 const QUARANTINED = `quarantine/100000000/${FILE}`;
-const PUBLISHED = `photos/100000000/${FILE}`;
+const PUBLISHED = `photos/100000000/${ID}.webp`;
 
 const scanned = (
   objectKey = QUARANTINED,
@@ -66,49 +67,41 @@ describe("process-listing-photo handler", () => {
     ({ handler } = await import("./process-listing-photo.js"));
   });
 
-  it("publishes a clean upload, turned upright and stripped of EXIF, then empties quarantine", async () => {
-    const original = await phonePhoto().jpeg().toBuffer();
-    expect(await sharp(original).metadata()).toMatchObject({
-      orientation: 6,
-      exif: expect.anything(),
-    });
-    stored(original);
-
-    await handler(scanned());
-
-    const [put] = sent("put");
-    expect(put.input).toMatchObject({
-      Bucket: BUCKET,
-      Key: PUBLISHED,
-      ContentType: "image/jpeg",
-      CacheControl: "public, max-age=31536000, immutable",
-    });
-    const published = await sharp(put.input.Body as Buffer).metadata();
-    expect(published).toMatchObject({ format: "jpeg", width: 20, height: 40 });
-    expect(published.exif).toBeUndefined();
-    expect(published.orientation).toBeUndefined();
-    expect(sent().map((command) => [command.kind, command.input.Key])).toEqual([
-      ["get", QUARANTINED],
-      ["put", PUBLISHED],
-      ["delete", QUARANTINED],
-    ]);
-  });
-
   it.each([
-    ["png", "image/png", (image: Sharp) => image.png()],
-    ["webp", "image/webp", (image: Sharp) => image.webp()],
-  ])("keeps a %s a %s", async (ext, contentType, encode) => {
-    stored(await encode(phonePhoto()).toBuffer());
+    ["jpg", (image: Sharp) => image.jpeg()],
+    ["png", (image: Sharp) => image.png()],
+    ["webp", (image: Sharp) => image.webp()],
+  ])(
+    "publishes a clean %s as a WebP, turned upright and stripped of EXIF, then empties quarantine",
+    async (ext, encode) => {
+      const original = await encode(phonePhoto()).toBuffer();
+      expect(await sharp(original).metadata()).toMatchObject({
+        orientation: 6,
+        exif: expect.anything(),
+      });
+      stored(original);
+      const quarantined = QUARANTINED.replace(/jpg$/, ext);
 
-    await handler(scanned(QUARANTINED.replace(/jpg$/, ext)));
+      await handler(scanned(quarantined));
 
-    const [put] = sent("put");
-    expect(put.input).toMatchObject({
-      Key: PUBLISHED.replace(/jpg$/, ext),
-      ContentType: contentType,
-    });
-    expect((await sharp(put.input.Body as Buffer).metadata()).format).toBe(ext);
-  });
+      const [put] = sent("put");
+      expect(put.input).toMatchObject({
+        Bucket: BUCKET,
+        Key: PUBLISHED,
+        ContentType: "image/webp",
+        CacheControl: "public, max-age=31536000, immutable",
+      });
+      const published = await sharp(put.input.Body as Buffer).metadata();
+      expect(published).toMatchObject({ format: "webp", width: 20, height: 40 });
+      expect(published.exif).toBeUndefined();
+      expect(published.orientation).toBeUndefined();
+      expect(sent().map((command) => [command.kind, command.input.Key])).toEqual([
+        ["get", quarantined],
+        ["put", PUBLISHED],
+        ["delete", quarantined],
+      ]);
+    },
+  );
 
   it("deletes an upload that failed its scan, without reading or publishing it", async () => {
     await handler(scanned(QUARANTINED, "THREATS_FOUND"));
