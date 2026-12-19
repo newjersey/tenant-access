@@ -113,7 +113,7 @@ describe("manager-listing-photos against a real database", () => {
     const token = await signIn(1);
     await ownDraft(1);
 
-     await call("POST", { token, body });
+    await call("POST", { token, body });
 
     const put = sentCommands().find((command) => command instanceof PutObjectCommand);
     expect(put?.input.Key).toMatch(new RegExp(`\\.${ext}$`));
