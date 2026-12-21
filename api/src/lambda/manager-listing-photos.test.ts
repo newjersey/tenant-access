@@ -121,7 +121,9 @@ describe("manager-listing-photos handler", () => {
     });
     expect(result.json).toEqual({
       success: true,
-      pendingKey: (put.input.Key as string).replace(/^quarantine\//, "photos/"),
+      pendingKey: (put.input.Key as string)
+        .replace(/^quarantine\//, "photos/")
+        .replace(/jpg$/, "webp"),
     });
     expect(queryMock).toHaveBeenCalledTimes(1);
   });

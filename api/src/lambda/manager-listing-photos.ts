@@ -124,7 +124,8 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       return reply(409, TOO_MANY);
     }
 
-    const file = `${randomUUID()}.${image.ext}`;
+    const id = randomUUID();
+    const file = `${id}.${image.ext}`;
     await s3.send(
       new PutObjectCommand({
         Bucket: bucket,
@@ -134,7 +135,7 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       }),
     );
 
-    return reply(202, { success: true, pendingKey: `photos/${uid}/${file}` });
+    return reply(202, { success: true, pendingKey: `photos/${uid}/${id}.webp` });
   } catch (error) {
     console.error("Manager listing photos request failed:", error);
     return reply(500, { success: false, error: "Unable to update photos" });
