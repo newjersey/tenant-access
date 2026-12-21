@@ -554,6 +554,10 @@ npm run dev:api
 
 This creates a local Node server with a DB (need to run [these steps](#local-db-setup) first).
 
+You can also run `npm run dev:all` to combine the DB setup, reset, local API, and local frontend in one script.
+
+`npm run dev:photos:process` locally mocks the step of quarantined photo uploads being processed by GuardDuty and re-encoded as .webp.
+
 ### Debug DB Queries
 
 Because the database is in a VPC, we can only run queries on it directly using a lambda within the VPC. The Debug Query Lambda exists for this purpose. It has no endpoint so you need to have AWS credentials and invoke it directly. It only accepts read-only SQL statements, and if the return is too large then it saves it to S3 and provides you with a link.

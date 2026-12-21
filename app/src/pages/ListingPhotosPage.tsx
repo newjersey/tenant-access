@@ -20,6 +20,8 @@ import "@/pages/ListingPhotosPage.css";
 const text = content.photos;
 
 type Load = { status: "loading" | "notFound" | "error" } | { status: "ready"; address: string };
+const POLL_MS = 5000;
+const MAX_ATTEMPTS = 12;
 
 const signIn = (returnTo: string) =>
   window.location.assign(authUrl(`/auth/login?returnTo=${encodeURIComponent(returnTo)}`));
@@ -40,7 +42,8 @@ function ListingPhotosPage() {
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [processing, setProcessing] = useState(false);
+  const [pendingKeys, setPendingKeys] = useState<string[]>([]);
+  const [stalled, setStalled] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -57,11 +60,38 @@ function ListingPhotosPage() {
     return () => controller.abort();
   }, [listingUid, pathname]);
 
+  useEffect(() => {
+    if (pendingKeys.length === 0) return;
+    const controller = new AbortController();
+    let polls = 0;
+    const timer = setInterval(() => {
+      polls += 1;
+      if (polls >= MAX_ATTEMPTS) {
+        clearInterval(timer);
+        setStalled(true);
+      }
+      getMyListing(listingUid, controller.signal)
+        .then((listing) => {
+          if (!listing) return;
+          setPhotoKeys(listing.photoKeys);
+          setPendingKeys((keys) => {
+            const left = keys.filter((key) => !listing.photoKeys.includes(key));
+            return left.length === keys.length ? keys : left;
+          });
+        })
+        .catch(() => {});
+    }, POLL_MS);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [pendingKeys, listingUid]);
+
   // One at a time, so each file's result is clear and the count stays accurate
   const upload = async (files: File[]) => {
     setBusy(true);
     const found: string[] = [];
-    let count = photoKeys.length;
+    let count = photoKeys.length + pendingKeys.length;
     for (const file of files) {
       const rejection = precheck(file, count);
       if (rejection) {
@@ -71,7 +101,8 @@ function ListingPhotosPage() {
       try {
         const key = await uploadPhoto(listingUid, file);
         if (!key) return signIn(pathname);
-        setProcessing(true);
+        setPendingKeys((keys) => [...keys, key]);
+        setStalled(false);
         count += 1;
       } catch (error) {
         const message =
@@ -147,7 +178,7 @@ function ListingPhotosPage() {
       <p className="usa-hint">{text.limits}</p>
 
       {busy && <p role="status">{text.working}</p>}
-      {processing && <p role="status">{text.processing}</p>}
+      {pendingKeys.length > 0 && <p role="status">{stalled ? text.stalled : text.processing}</p>}
       {problems.map((problem) => (
         <Alert key={problem} type="error" slim>
           {problem}

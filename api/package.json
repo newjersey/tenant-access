@@ -12,6 +12,7 @@
     "dev:api": "tsx --env-file=.env.dev --env-file=.env.localdb scripts/dev-server.ts",
     "dev:db:reset": "docker compose --profile dev up -d --wait postgres-dev && tsx --env-file=.env.localdb scripts/reset-dev-db.ts",
     "dev:db:down": "docker compose --profile dev down postgres-dev",
+    "dev:photos:process": "bash scripts/process-dev-photos.sh",
     "cdk": "cdk",
     "cdk:synth": "cdk synth",
     "deploy:dev": "bash scripts/deploy.sh dev",

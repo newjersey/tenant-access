@@ -1,8 +1,13 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type OutgoingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import type { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import { callback, login, logout, setSessionStore } from "../src/lambda/auth.js";
 import { handler as getListing } from "../src/lambda/get-listing.js";
@@ -35,6 +40,11 @@ S3Client.prototype.send = (async (command: unknown) => {
     await writeFile(path, command.input.Body as Uint8Array);
   } else if (command instanceof DeleteObjectCommand) {
     await rm(join(PHOTOS_DIR, command.input.Key ?? ""), { force: true });
+  } else if (command instanceof ListObjectsV2Command) {
+    const prefix = command.input.Prefix ?? "";
+    const files = await readdir(join(PHOTOS_DIR, prefix)).catch((): string[] => []);
+    const keys = files.slice(0, command.input.MaxKeys).map((file) => `${prefix}${file}`);
+    return { KeyCount: keys.length, Contents: keys.map((Key) => ({ Key })) };
   } else {
     throw new Error(`The dev server's fake S3 can't handle ${command?.constructor.name}`);
   }

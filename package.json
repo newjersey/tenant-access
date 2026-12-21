@@ -34,6 +34,7 @@
     "dev:local": "npm run dev:local --workspace=app",
     "dev:api": "npm run dev:api --workspace=api",
     "dev:db:reset": "npm run dev:db:reset --workspace=api",
+    "dev:photos:process": "npm run dev:photos:process --workspace=api",
     "build": "npm run build --workspace=app",
     "build:api": "npm run build --workspace=api",
     "preview": "npm run preview --workspace=app",
