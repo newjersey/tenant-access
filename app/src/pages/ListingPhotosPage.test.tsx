@@ -73,6 +73,7 @@ describe("ListingPhotosPage", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
@@ -122,6 +123,38 @@ describe("ListingPhotosPage", () => {
       headers: { "Content-Type": "image/jpeg" },
       body: RESIZED,
     });
+  });
+
+  it("shows a new photo once it's processed, without a reload", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockFetch(listing(), accepted(), listing(), listing([KEY]));
+    renderPage();
+
+    await upload(jpeg());
+    expect(await screen.findByText(text.processing)).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(await screen.findByRole("img", { name: "Listing photo 1" })).toBeInTheDocument();
+    expect(screen.queryByText(text.processing)).not.toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("stops checking after a minute and says the photos are slow", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockFetch(listing(), accepted());
+    vi.mocked(fetch).mockResolvedValue(listing() as Response);
+    renderPage();
+
+    await upload(jpeg());
+    await vi.advanceTimersByTimeAsync(60000);
+
+    expect(await screen.findByText(text.stalled)).toBeInTheDocument();
+    expect(screen.queryByText(text.processing)).not.toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(fetch).toHaveBeenCalledTimes(2 + 12);
   });
 
   it("accepts a photo over the API's size limit, since it's resized before sending", async () => {
