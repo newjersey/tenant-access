@@ -15,10 +15,7 @@ const openForm = async () => {
 };
 
 const dialog = () => screen.queryByRole("dialog", { name: content.report_heading });
-const commentsBox = () =>
-  screen.getByRole("textbox", {
-    name: new RegExp(`^${content.report_comments_label}`),
-  });
+const commentsBox = () => screen.getByRole("textbox", { name: content.report_comments_label });
 
 describe("ReportListing", () => {
   beforeEach(() => {

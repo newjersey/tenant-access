@@ -111,9 +111,9 @@ function ReportListing({ uid }: { uid: number }) {
           <div className={`usa-form-group${invalid ? " usa-form-group--error" : ""}`}>
             <label className="usa-label" htmlFor="report-comments">
               {content.report_comments_label}{" "}
-              <abbr title="required" className="usa-hint usa-hint--required">
+              <span aria-hidden="true" className="usa-hint usa-hint--required">
                 *
-              </abbr>
+              </span>
             </label>
             {invalid && (
               <span className="usa-error-message" id="report-comments-error">
