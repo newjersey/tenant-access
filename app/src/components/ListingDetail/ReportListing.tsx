@@ -1,4 +1,3 @@
-
 import { type SubmitEvent, useRef, useState } from "react";
 import { reportListing } from "@/clients/listingReports";
 import Alert from "@/components/Alert/Alert";
