@@ -343,3 +343,18 @@ summary {
   margin-bottom: 1rem;
   padding: 1.5rem;
 }
+
+.manager-listing__img {
+  aspect-ratio: 1;
+  display: block;
+  object-fit: cover;
+  width: 6.5rem;
+}
+
+.manager-listing__img--empty {
+  align-items: center;
+  background-color: #edeff0;
+  color: #71767a;
+  display: flex;
+  justify-content: center;
+}

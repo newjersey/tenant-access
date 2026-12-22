@@ -1,5 +1,5 @@
 import { authUrl } from "@/clients/auth";
-import type { Listing } from "@/clients/listings";
+import type { Listing, PricingType, SelectionMethod } from "@/clients/listings";
 
 export interface NewListing {
   name: string;
@@ -10,6 +10,10 @@ export interface NewListing {
   bedrooms: number | null;
   bathrooms: number | null;
   description: string | null;
+  units: number | null;
+  squareFeet: number | null;
+  pricingType: PricingType | null;
+  selectionMethod: SelectionMethod | null;
 }
 
 export type ListingStatus = "draft" | "published";
@@ -17,6 +21,8 @@ export type ListingStatus = "draft" | "published";
 export interface ManagedListing extends Listing {
   status: ListingStatus;
   missingFields: string[];
+  // Whether search has stopped showing it, as the server sees it
+  expired: boolean;
 }
 
 // Served from the same host as /auth/*, since that's where the session cookie lives

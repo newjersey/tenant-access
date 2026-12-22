@@ -62,6 +62,7 @@ const centerSql = `
 
 const whereSql = (filters: FilterClause) => `
   WHERE shown_to_public
+    AND (listing_expires_at IS NULL OR listing_expires_at > NOW())
     AND (
       ($${CITY_PLACEHOLDER}::text IS NULL AND $${COUNTY_PLACEHOLDER}::text IS NULL AND $${ZIP_PLACEHOLDER}::text IS NULL)
       OR lower(city) = lower($${CITY_PLACEHOLDER})

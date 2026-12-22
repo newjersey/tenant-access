@@ -14,9 +14,22 @@ const EXAMPLE = {
   bedrooms: 0,
   bathrooms: 1.5,
   description: "Sunny corner unit",
+  units: 4,
+  squareFeet: 850,
+  pricingType: "income_based",
+  selectionMethod: "lottery",
 };
 
-const UNFILLED = { rent: null, bedrooms: null, bathrooms: null, description: null };
+const UNFILLED = {
+  rent: null,
+  bedrooms: null,
+  bathrooms: null,
+  description: null,
+  units: null,
+  squareFeet: null,
+  pricingType: null,
+  selectionMethod: null,
+};
 
 describe("validateDraftListing", () => {
   it("accepts a complete listing", () => {
@@ -38,6 +51,28 @@ describe("validateDraftListing", () => {
     });
   });
 
+  it.each([
+    ["units", 1],
+    ["units", 50],
+    ["squareFeet", 1],
+    ["squareFeet", 5000],
+  ])("accepts %s at the limit of %s", (field, value) => {
+    expect(validateDraftListing(JSON.stringify({ ...EXAMPLE, [field]: value }))).toMatchObject({
+      [field]: value,
+    });
+  });
+
+  it.each([
+    ["pricingType", ["fixed_price", "income_based", "median_income_based"]],
+    ["selectionMethod", ["first_come_first_served", "waitlist", "lottery"]],
+  ])("accepts every %s", (field, options) => {
+    for (const value of options) {
+      expect(validateDraftListing(JSON.stringify({ ...EXAMPLE, [field]: value }))).toMatchObject({
+        [field]: value,
+      });
+    }
+  });
+
   it.each(["name", "address", "city", "zipCode"])("rejects a draft without %s", (field) => {
     expect(
       validateDraftListing(JSON.stringify({ ...EXAMPLE, [field]: undefined })),
@@ -49,6 +84,13 @@ describe("validateDraftListing", () => {
     ["bedrooms", 1.5],
     ["bathrooms", 0.25],
     ["description", 5],
+    ["units", 0],
+    ["units", 51],
+    ["units", 1.5],
+    ["squareFeet", 0],
+    ["squareFeet", 5001],
+    ["pricingType", "free"],
+    ["selectionMethod", "first-come"],
   ])("rejects an invalid %s rather than dropping it", (field, value) => {
     expect(validateDraftListing(JSON.stringify({ ...EXAMPLE, [field]: value }))).toBeUndefined();
   });

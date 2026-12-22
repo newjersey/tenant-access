@@ -1,3 +1,10 @@
+import {
+  PRICING_TYPES,
+  type PricingType,
+  SELECTION_METHODS,
+  type SelectionMethod,
+} from "./listing-columns.js";
+
 export interface NewListing {
   name: string;
   address: string;
@@ -7,6 +14,10 @@ export interface NewListing {
   bedrooms: number | null;
   bathrooms: number | null;
   description: string | null;
+  units: number | null;
+  squareFeet: number | null;
+  pricingType: PricingType | null;
+  selectionMethod: SelectionMethod | null;
 }
 
 const MAX_SHORT_TEXT = 200;
@@ -28,6 +39,11 @@ const bathroomCount = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isInteger(value * 2) && value >= 0.5 && value <= 10
     ? value
     : undefined;
+
+const oneOf =
+  <T extends string>(allowed: readonly T[]) =>
+  (value: unknown): T | undefined =>
+    allowed.find((option) => option === value);
 
 const optional = <T>(
   value: unknown,
@@ -55,6 +71,10 @@ export function validateDraftListing(body: string | null): NewListing | undefine
     bedrooms: optional(fields.bedrooms, (value) => wholeNumber(value, 0, 10)),
     bathrooms: optional(fields.bathrooms, bathroomCount),
     description: optional(fields.description, (value) => text(value, MAX_DESCRIPTION)),
+    units: optional(fields.units, (value) => wholeNumber(value, 1, 50)),
+    squareFeet: optional(fields.squareFeet, (value) => wholeNumber(value, 1, 5000)),
+    pricingType: optional(fields.pricingType, oneOf(PRICING_TYPES)),
+    selectionMethod: optional(fields.selectionMethod, oneOf(SELECTION_METHODS)),
   };
 
   return Object.values(listing).some((value) => value === undefined)

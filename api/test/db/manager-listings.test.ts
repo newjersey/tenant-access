@@ -37,6 +37,9 @@ const NEW_LISTING = {
   bedrooms: 2,
   bathrooms: 1.5,
   description: "Sunny corner unit",
+  squareFeet: 850,
+  pricingType: "income_based",
+  selectionMethod: "lottery",
 };
 
 const signIn = (n: number) =>
@@ -108,6 +111,12 @@ describe("manager-listings against a real database", () => {
       fullListingUrl: null,
       status: "draft",
       missingFields: [],
+      units: 1,
+      squareFeet: 850,
+      pricingType: "income_based",
+      selectionMethod: "lottery",
+      expiresAt: null,
+      expired: false,
     });
     expect(created.headers).toMatchObject({
       "Cache-Control": "no-store",
@@ -158,7 +167,11 @@ describe("manager-listings against a real database", () => {
       bedrooms: null,
       bathrooms: null,
       status: "draft",
-      missingFields: ["rent", "bedrooms", "bathrooms"],
+      missingFields: ["rent", "bedrooms", "bathrooms", "pricingType"],
+      units: 1,
+      squareFeet: null,
+      pricingType: null,
+      selectionMethod: null,
     });
 
     const refused = await callListing("PATCH", 100000000, token, { status: "published" });
@@ -167,7 +180,7 @@ describe("manager-listings against a real database", () => {
     expect(refused.json).toEqual({
       success: false,
       error: "Listing is incomplete",
-      missingFields: ["rent", "bedrooms", "bathrooms"],
+      missingFields: ["rent", "bedrooms", "bathrooms", "pricingType"],
     });
     expect((await call("GET", token)).json.listings[0].status).toBe("draft");
     expect(await searchUids()).toEqual([]);
@@ -225,6 +238,201 @@ describe("manager-listings against a real database", () => {
     });
     const [listing] = (await call("GET", token)).json.listings;
     expect(listing).toMatchObject({ name: "Maple Court East", rent: 1450, status: "published" });
+  });
+
+  describe("expiry", () => {
+    const expiresAt = async (uid: number) =>
+      (await db.query("SELECT listing_expires_at AS at FROM listings WHERE uid = $1", [uid]))
+        .rows[0].at as Date | null;
+    const daysFromNow = (date: Date | null) =>
+      date === null ? null : Math.round((date.getTime() - Date.now()) / 86_400_000);
+
+    it("starts the 90 days at publish, and clears them when unpublished", async () => {
+      const token = await signIn(1);
+      await call("POST", token, NEW_LISTING);
+      expect(await expiresAt(100000000)).toBeNull();
+
+      const published = await callListing("PATCH", 100000000, token, { status: "published" });
+
+      expect(daysFromNow(await expiresAt(100000000))).toBe(90);
+      expect(published.json.listing.expiresAt).toEqual(expect.any(String));
+
+      const unpublished = await callListing("PATCH", 100000000, token, { status: "draft" });
+
+      expect(await expiresAt(100000000)).toBeNull();
+      expect(unpublished.json.listing.expiresAt).toBeNull();
+    });
+
+    it("renews a published listing when it's edited, but leaves a draft without one", async () => {
+      const token = await signIn(1);
+      await call("POST", token, NEW_LISTING);
+      await callListing("PUT", 100000000, token, { ...NEW_LISTING, name: "Still a draft" });
+      expect(await expiresAt(100000000)).toBeNull();
+
+      await callListing("PATCH", 100000000, token, { status: "published" });
+      await db.query(
+        "UPDATE listings SET listing_expires_at = NOW() + INTERVAL '2 days' WHERE uid = 100000000",
+      );
+      await callListing("PUT", 100000000, token, { ...NEW_LISTING, name: "Edited" });
+
+      expect(daysFromNow(await expiresAt(100000000))).toBe(90);
+    });
+
+    it("keeps the clock already running when a published listing is published again", async () => {
+      const token = await signIn(1);
+      await call("POST", token, NEW_LISTING);
+      await callListing("PATCH", 100000000, token, { status: "published" });
+      await db.query(
+        "UPDATE listings SET listing_expires_at = NOW() + INTERVAL '2 days' WHERE uid = 100000000",
+      );
+
+      await callListing("PATCH", 100000000, token, { status: "published" });
+
+      expect(daysFromNow(await expiresAt(100000000))).toBe(2);
+    });
+
+    it("hides an expired listing from search, but not from its manager or a direct link", async () => {
+      await seedListing(db, makeListing(1004416));
+      const token = await signIn(1);
+      await call("POST", token, NEW_LISTING);
+      await callListing("PATCH", 100000000, token, { status: "published" });
+      expect(await searchUids()).toEqual([100000000, 1004416]);
+
+      await db.query(
+        "UPDATE listings SET listing_expires_at = NOW() - INTERVAL '1 day' WHERE uid = 100000000",
+      );
+
+      expect(await searchUids()).toEqual([1004416]);
+      expect((await call("GET", token)).json.listings[0]).toMatchObject({
+        uid: 100000000,
+        status: "published",
+        expired: true,
+      });
+      expect(await publicStatusCode(100000000)).toBe(200);
+    });
+
+    it("never expires scraped listings, however old", async () => {
+      await seedListing(db, makeListing(1004416, { lastUpdated: "2020-01-01" }));
+
+      expect(await searchUids()).toEqual([1004416]);
+    });
+  });
+
+  describe("details", () => {
+    it("defaults units to 1 and leaves the other details empty", async () => {
+      const token = await signIn(1);
+      const { name, address, city, zipCode } = NEW_LISTING;
+
+      const created = await call("POST", token, { name, address, city, zipCode });
+
+      expect(created.json.listing).toMatchObject({
+        units: 1,
+        squareFeet: null,
+        pricingType: null,
+        selectionMethod: null,
+      });
+    });
+
+    it("requires a pricing type to publish, but not a selection method or square feet", async () => {
+      const token = await signIn(1);
+      await call("POST", token, {
+        ...NEW_LISTING,
+        pricingType: null,
+        selectionMethod: null,
+        squareFeet: null,
+      });
+
+      const refused = await callListing("PATCH", 100000000, token, { status: "published" });
+
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json.missingFields).toEqual(["pricingType"]);
+
+      await callListing("PUT", 100000000, token, { ...NEW_LISTING, pricingType: "fixed_price" });
+      const published = await callListing("PATCH", 100000000, token, { status: "published" });
+
+      expect(published.statusCode).toBe(200);
+      expect(published.json.listing).toMatchObject({
+        pricingType: "fixed_price",
+        selectionMethod: "lottery",
+      });
+    });
+
+    it("lets a listing published before pricing type was required stay that way", async () => {
+      const token = await signIn(1);
+      await call("POST", token, NEW_LISTING);
+      await callListing("PATCH", 100000000, token, { status: "published" });
+      await db.query("UPDATE listings SET pricing_type = NULL WHERE uid = 100000000");
+
+      const edited = await callListing("PUT", 100000000, token, {
+        ...NEW_LISTING,
+        name: "Maple Court East",
+        pricingType: null,
+      });
+
+      expect(edited.statusCode).toBe(200);
+      expect(edited.json.listing).toMatchObject({
+        name: "Maple Court East",
+        status: "published",
+        pricingType: null,
+        missingFields: ["pricingType"],
+      });
+    });
+
+    it("won't let a published listing lose a pricing type it has", async () => {
+      const token = await signIn(1);
+      await call("POST", token, NEW_LISTING);
+      await callListing("PATCH", 100000000, token, { status: "published" });
+
+      const refused = await callListing("PUT", 100000000, token, {
+        ...NEW_LISTING,
+        pricingType: null,
+      });
+
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json.missingFields).toEqual(["pricingType"]);
+    });
+
+    it("saves edits to the details", async () => {
+      const token = await signIn(1);
+      await call("POST", token, NEW_LISTING);
+
+      const edited = await callListing("PUT", 100000000, token, {
+        ...NEW_LISTING,
+        units: 12,
+        squareFeet: 4000,
+        pricingType: "median_income_based",
+        selectionMethod: "first_come_first_served",
+      });
+
+      expect(edited.json.listing).toMatchObject({
+        units: 12,
+        squareFeet: 4000,
+        pricingType: "median_income_based",
+        selectionMethod: "first_come_first_served",
+      });
+    });
+
+    it.each([
+      ["units", 51],
+      ["squareFeet", 5001],
+      ["pricingType", "free"],
+      ["selectionMethod", "raffle"],
+    ])("rejects an out-of-range %s", async (field, value) => {
+      const token = await signIn(1);
+
+      expect((await call("POST", token, { ...NEW_LISTING, [field]: value })).statusCode).toBe(400);
+    });
+
+    it("has the database refuse values the API would", async () => {
+      await seedListing(db, makeListing(1004416));
+
+      await expect(
+        db.query("UPDATE listings SET pricing_type = 'free' WHERE uid = 1004416"),
+      ).rejects.toThrow(/check constraint/);
+      await expect(db.query("UPDATE listings SET units = 0 WHERE uid = 1004416")).rejects.toThrow(
+        /check constraint/,
+      );
+    });
   });
 
   it("deletes a listing for good", async () => {

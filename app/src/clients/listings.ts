@@ -13,6 +13,9 @@ export interface LegacyDetails {
   sections: DetailSections;
 }
 
+export type PricingType = "fixed_price" | "income_based" | "median_income_based";
+export type SelectionMethod = "first_come_first_served" | "waitlist" | "lottery";
+
 export interface Listing {
   uid: number;
   name: string;
@@ -40,6 +43,12 @@ export interface Listing {
   rentType: string | null;
   depositRange: string | null;
   legacyDetails: LegacyDetails | null;
+  // Only set on listings created on this platform
+  expiresAt: string | null;
+  units: number | null;
+  squareFeet: number | null;
+  pricingType: PricingType | null;
+  selectionMethod: SelectionMethod | null;
 }
 
 export interface SearchListingsResponse {
