@@ -11,7 +11,6 @@ import Alert from "@/components/Alert/Alert";
 import Icon from "@/components/Icon/Icon";
 import content from "@/data/content/en/listing-detail.json";
 
-// Must match MIN_WORDS and MAX_CHARS in api/src/lambda/report-listing.ts
 export const MIN_WORDS = 3;
 export const MAX_CHARS = 2000;
 
