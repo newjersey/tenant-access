@@ -8,6 +8,7 @@ import ListingSections from "@/components/ListingDetail/ListingSections";
 import ListingSidebar from "@/components/ListingDetail/ListingSidebar";
 import ListingSummary from "@/components/ListingDetail/ListingSummary";
 import PhotoCarousel from "@/components/ListingDetail/PhotoCarousel";
+import ReportListing from "@/components/ListingDetail/ReportListing";
 import content from "@/data/content/en/listing-detail.json";
 import { useListing } from "@/hooks/useListing";
 import { listingDetails } from "@/utils/listingDetails";
@@ -37,6 +38,9 @@ function ListingDetail({ listing }: { listing: Listing }) {
             </a>
           </p>
         )}
+        <div className="margin-top-5">
+          <ReportListing key={listing.uid} uid={listing.uid} />
+        </div>
       </div>
     </>
   );

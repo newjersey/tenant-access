@@ -40,6 +40,19 @@ test.describe("listing detail page", () => {
     await expectNoAxeViolations(page);
   });
 
+  test("opens the report form and shows its error without accessibility violations", async ({
+    page,
+  }) => {
+    await mockListing(page, 200, { success: true, listing });
+    await page.goto("/listings/7");
+
+    await page.getByRole("button", { name: content.report_button }).click();
+    await page.getByRole("button", { name: content.report_submit }).click();
+
+    await expect(page.getByText(content.report_comments_error)).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
   test("explains a missing listing without accessibility violations", async ({ page }) => {
     await mockListing(page, 404, { success: false, error: "Listing not found" });
     await page.goto("/listings/7");
