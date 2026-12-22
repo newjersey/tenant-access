@@ -21,15 +21,6 @@ type Status = "idle" | "submitting" | "sent" | "error";
 
 const wordCount = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 
-const INTRO_BOLD: Record<string, string> = {
-  "{detailed}": content.report_intro_detailed,
-  "{examples}": content.report_intro_examples,
-};
-
-const intro = content.report_intro
-  .split(/(\{\w+\})/)
-  .map((part) => (INTRO_BOLD[part] ? <strong key={part}>{INTRO_BOLD[part]}</strong> : part));
-
 function ReportListing({ uid }: { uid: number }) {
   const [status, setStatus] = useState<Status>("idle");
   const [comments, setComments] = useState("");
@@ -105,7 +96,10 @@ function ReportListing({ uid }: { uid: number }) {
       >
         <form noValidate onSubmit={(event) => void submit(event)}>
           <ModalHeading id="report-modal-heading">{content.report_heading}</ModalHeading>
-          <p id="report-modal-intro">{intro}</p>
+          <p id="report-modal-intro">
+            {content.report_intro_start} <strong>{content.report_intro_detailed}</strong>{" "}
+            {content.report_intro_middle} <strong>{content.report_intro_examples}</strong>
+          </p>
           {status === "error" && <Alert type="error">{content.report_error}</Alert>}
 
           <div className={`usa-form-group${invalid ? " usa-form-group--error" : ""}`}>
