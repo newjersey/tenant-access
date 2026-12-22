@@ -29,6 +29,7 @@ export interface TenantAccessStackProps extends cdk.StackProps {
   readonly apiDomain: { readonly name: string; readonly certificateArn: string };
   readonly amplifyAppId: string;
   readonly alertEmail: string;
+  readonly fraudReportEmails: string[];
   readonly auth: { readonly issuer: string; readonly clientId: string; readonly appUrl: string };
 }
 
@@ -635,6 +636,34 @@ export class TenantAccessStack extends cdk.Stack {
     authSecret.grantRead(authLambda);
     sessionStoreLambda.grantInvoke(authLambda);
 
+    // TODO: sns is only for fraud reports mvp - revisit with complete dashboard
+    const fraudReportsTopic = new sns.Topic(this, "FraudReportsTopic", {
+      displayName: "Tenant Access fraud reports",
+    });
+    for (const email of props.fraudReportEmails) {
+      fraudReportsTopic.addSubscription(new subscriptions.EmailSubscription(email));
+    }
+
+    const reportListingLambda = new NodejsFunction(this, "ReportListingFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/report-listing.ts",
+      handler: "handler",
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 256,
+      reservedConcurrentExecutions: 2,
+      environment: {
+        REPORTS_TOPIC_ARN: fraudReportsTopic.topicArn,
+        APP_URL: props.auth.appUrl,
+        ALLOWED_ORIGINS: props.allowedOrigins,
+      },
+      bundling: {
+        nodeModules: ["@aws-sdk/client-sns"],
+        externalModules: ["aws-sdk"],
+      },
+    });
+
+    fraudReportsTopic.grantPublish(reportListingLambda);
+
     // Requests only arrive from OIT's load balancer
     const njHRCApi = new apigateway.RestApi(this, "NJHRCApi", {
       description: "Private API (listings search, listing photos, accounts, more)",
@@ -646,6 +675,9 @@ export class TenantAccessStack extends cdk.Stack {
       deployOptions: {
         throttlingRateLimit: 50,
         throttlingBurstLimit: 100,
+        methodOptions: {
+          "/listings/{uid}/reports/POST": { throttlingRateLimit: 1, throttlingBurstLimit: 5 },
+        },
       },
     });
 
@@ -699,9 +731,18 @@ export class TenantAccessStack extends cdk.Stack {
       .addResource("search")
       .addMethod("GET", new apigateway.LambdaIntegration(searchLambda));
 
-    listingsResource
-      .addResource("{uid}")
-      .addMethod("GET", new apigateway.LambdaIntegration(getListingLambda));
+    const listingResource = listingsResource.addResource("{uid}");
+    listingResource.addMethod("GET", new apigateway.LambdaIntegration(getListingLambda));
+
+    listingResource
+      .addResource("reports", {
+        defaultCorsPreflightOptions: {
+          allowOrigins: props.allowedOrigins.split(",").map((origin) => origin.trim()),
+          allowHeaders: ["Content-Type"],
+          allowMethods: ["POST"],
+        },
+      })
+      .addMethod("POST", new apigateway.LambdaIntegration(reportListingLambda));
 
     // ProfileNJ sends the browser back to /auth/callback, registered as allowed_callback_urls
     const authResource = njHRCApi.root.addResource("auth");

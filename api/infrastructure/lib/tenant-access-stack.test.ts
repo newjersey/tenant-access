@@ -53,6 +53,7 @@ const synth = () =>
         apiDomain: { name: "api.example.com", certificateArn: CERT_ARN },
         amplifyAppId: "d1234abcd5678",
         alertEmail: "alerts@example.com",
+        fraudReportEmails: ["staff1@example.com", "staff2@example.com"],
         auth: {
           issuer: "https://idp.example.com/",
           clientId: "client-id",

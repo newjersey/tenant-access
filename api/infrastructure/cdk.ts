@@ -18,6 +18,10 @@ const apiDomainName = requireEnv("TENANT_ACCESS_API_DOMAIN_NAME");
 const apiCertificateArn = requireEnv("TENANT_ACCESS_API_CERT_ARN");
 const amplifyAppId = requireEnv("TENANT_ACCESS_AMPLIFY_APP_ID");
 const alertEmail = requireEnv("TENANT_ACCESS_ALERT_EMAIL");
+const fraudReportEmails = requireEnv("TENANT_ACCESS_FRAUD_REPORT_EMAILS")
+  .split(",")
+  .map((email) => email.trim())
+  .filter(Boolean);
 const appUrl = requireEnv("TENANT_ACCESS_APP_URL");
 const oidcIssuer = requireEnv("OIDC_ISSUER");
 const oidcClientId = requireEnv("OIDC_CLIENT_ID");
@@ -45,6 +49,7 @@ new TenantAccessStack(app, "TenantAccessStack", {
   allowedOrigins,
   amplifyAppId,
   alertEmail,
+  fraudReportEmails,
   apiDomain: { name: apiDomainName, certificateArn: apiCertificateArn },
   auth: { issuer: oidcIssuer, clientId: oidcClientId, appUrl },
 });
