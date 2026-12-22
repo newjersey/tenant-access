@@ -84,6 +84,7 @@ describe("ListingDetailPage", () => {
       content.additional_details,
       content.contact_property,
       content.location,
+      content.report_prompt_heading,
     ]);
     expect(screen.getByText("$35")).toBeInTheDocument();
     expect(screen.getByText("Per Adult")).toBeInTheDocument();

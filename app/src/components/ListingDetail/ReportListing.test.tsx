@@ -14,23 +14,38 @@ const openForm = async () => {
   return user;
 };
 
-const commentsBox = () => screen.getByRole("textbox", { name: content.report_comments_label });
+const dialog = () => screen.queryByRole("dialog", { name: content.report_heading });
+const commentsBox = () =>
+  screen.getByRole("textbox", {
+    name: new RegExp(`^${content.report_comments_label}`),
+  });
 
 describe("ReportListing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
     reportListingMock.mockResolvedValue(undefined);
   });
 
-  it("starts as a single button, and opens a labeled form", async () => {
+  it("invites a report under its own heading, with the dialog closed", () => {
     render(<ReportListing uid={7} />);
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: content.report_button }));
+    expect(
+      screen.getByRole("heading", { level: 2, name: content.report_prompt_heading }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(content.report_prompt)).toBeInTheDocument();
+    expect(dialog()).not.toBeInTheDocument();
+  });
 
-    expect(screen.getByRole("form", { name: content.report_heading })).toBeInTheDocument();
-    expect(commentsBox()).toHaveAccessibleDescription(content.report_comments_hint);
+  it("opens a dialog described by its instructions, focused on a required message", async () => {
+    await openForm();
+
+    expect(dialog()).toHaveAccessibleDescription(
+      expect.stringContaining(content.report_intro_examples),
+    );
+    expect(commentsBox()).toBeRequired();
+    expect(commentsBox()).toHaveFocus();
   });
 
   it("keeps the honeypot out of the accessible form", async () => {
@@ -46,9 +61,7 @@ describe("ReportListing", () => {
     await user.click(screen.getByRole("button", { name: content.report_submit }));
 
     expect(commentsBox()).toHaveAttribute("aria-invalid", "true");
-    expect(commentsBox()).toHaveAccessibleDescription(
-      `${content.report_comments_hint} ${content.report_comments_error}`,
-    );
+    expect(commentsBox()).toHaveAccessibleDescription(content.report_comments_error);
     expect(reportListingMock).not.toHaveBeenCalled();
   });
 
@@ -66,7 +79,7 @@ describe("ReportListing", () => {
       elapsedMs: 8_000,
     });
     expect(await screen.findByRole("status")).toHaveTextContent(content.report_sent);
-    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(dialog()).not.toBeInTheDocument();
   });
 
   it("keeps the comments and explains when sending fails", async () => {
@@ -80,12 +93,12 @@ describe("ReportListing", () => {
     expect(commentsBox()).toHaveValue("They asked for a wire transfer.");
   });
 
-  it("closes the form on cancel", async () => {
+  it("closes the dialog on cancel", async () => {
     const user = await openForm();
 
     await user.click(screen.getByRole("button", { name: content.report_cancel }));
 
-    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(dialog()).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: content.report_button })).toBeInTheDocument();
   });
 });

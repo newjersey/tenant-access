@@ -38,9 +38,7 @@ function ListingDetail({ listing }: { listing: Listing }) {
             </a>
           </p>
         )}
-        <div className="margin-top-5">
-          <ReportListing key={listing.uid} uid={listing.uid} />
-        </div>
+        <ReportListing key={listing.uid} uid={listing.uid} />
       </div>
     </>
   );

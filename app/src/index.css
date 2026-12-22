@@ -343,3 +343,30 @@ summary {
   margin-bottom: 1rem;
   padding: 1.5rem;
 }
+
+.report-listing {
+  border-top: 1px solid #dfe1e2;
+  margin-top: 2.5rem;
+  padding-top: 2rem;
+}
+
+/* NJWDS has no secondary outline button, so borrow the secondary button's colors */
+.usa-button--outline.report-listing__open {
+  box-shadow: inset 0 0 0 2px #d54309;
+  color: #d54309;
+}
+
+.usa-button--outline.report-listing__open:hover,
+.usa-button--outline.report-listing__open:active {
+  box-shadow: inset 0 0 0 2px #b50909;
+  color: #b50909;
+}
+
+/* The design's modal is wide but keeps a small heading and a short message box */
+.report-listing__modal .usa-modal__heading {
+  font-size: 1.13rem;
+}
+
+.report-listing__modal .usa-textarea {
+  height: 6rem;
+}
