@@ -27,9 +27,22 @@ export const SAMPLE_DETAILS = {
   bedrooms: 2,
   bathrooms: 1,
   description: "Created from the placeholder form.",
-};
+  units: 1,
+  squareFeet: 850,
+  pricingType: "fixed_price",
+  selectionMethod: "first_come_first_served",
+} as const;
 
-const NO_DETAILS = { rent: null, bedrooms: null, bathrooms: null, description: null };
+const NO_DETAILS = {
+  rent: null,
+  bedrooms: null,
+  bathrooms: null,
+  description: null,
+  units: null,
+  squareFeet: null,
+  pricingType: null,
+  selectionMethod: null,
+};
 
 type FormStep = Extract<ListingStep, "address" | "submit">;
 
@@ -57,6 +70,10 @@ const savedFields = (listing: ManagedListing): NewListing => ({
   // Postgres sends DECIMAL columns as strings, and saving wants a number
   bathrooms: listing.bathrooms === null ? null : Number(listing.bathrooms),
   description: listing.description,
+  units: listing.units,
+  squareFeet: listing.squareFeet,
+  pricingType: listing.pricingType,
+  selectionMethod: listing.selectionMethod,
 });
 
 function ListingFormPage({ step }: { step: FormStep }) {

@@ -7,11 +7,13 @@ const draft = {
   ...makeListing({ uid: 7, rent: null, photoKeys: ["photos/7/a.jpg", "photos/7/b.jpg"] }),
   status: "draft",
   missingFields: ["rent"],
+  expired: false,
 };
 const published = {
   ...makeListing({ uid: 8, address: "9 Oak Lane" }),
   status: "published",
   missingFields: [],
+  expired: false,
 };
 
 const json = (body: unknown) => ({ contentType: "application/json", body: JSON.stringify(body) });

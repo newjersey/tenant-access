@@ -27,5 +27,10 @@ export const makeListing = (overrides: Partial<Listing> = {}): Listing => ({
   rentType: null,
   depositRange: null,
   legacyDetails: null,
+  expiresAt: null,
+  units: null,
+  squareFeet: null,
+  pricingType: null,
+  selectionMethod: null,
   ...overrides,
 });

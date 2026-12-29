@@ -255,6 +255,16 @@ POST:
 If the `session` Cookie contains a valid token, this creates a new listing associated with the signed-in user.
 </details>
 
+Listings created here carry details the scraped ones don't (those fields are `null`):
+
+| Field | Values | Notes |
+|---|---|---|
+| `units` | whole number, 1-50 | Defaults to 1 on create |
+| `squareFeet` | whole number, 1-5000 | Per unit |
+| `pricingType` | `fixed_price`, `income_based`, `median_income_based` | Required to publish (listed in `missingFields` as `pricingType`) |
+| `selectionMethod` | `first_come_first_served`, `waitlist`, `lottery` | Optional |
+| `expiresAt` | timestamp or `null` | Set to 90 days out when published, and pushed back to 90 days out by each edit of a published listing. `null` for drafts. Expired listings drop out of public search but stay visible to their manager and by direct link. Scraped listings never expire. |
+
 <details>
 <summary><code>/manager/listings/:uid</code></summary>
 

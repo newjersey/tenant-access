@@ -3,20 +3,45 @@
   "signinFailedHeader": "Sign-in didn't finish",
   "signinFailed": "We couldn't sign you in. Make sure your email address is verified with your NJ account, then try again.",
   "dashboard": {
-    "heading": "Your listings",
-    "createNew": "Create New",
+    "title": "Welcome to NJ Housing Manager",
+    "subtitle": "The NJ Housing Manager is here to make managing affordable rentals easier! Add, list and manage properties all in one place.",
+    "heading": "My listings",
+    "subheading": "List and edit your properties.",
+    "createNew": "Create new listing",
+    "sections": {
+      "active": "Active",
+      "expired": "Expired",
+      "drafts": "Drafts"
+    },
+    "type": "Type:",
+    "typeRental": "Rental",
+    "units": "Units:",
+    "sqft": "sqft",
+    "pricingTypes": {
+      "fixed_price": "Fixed-price",
+      "income_based": "Income-based",
+      "median_income_based": "Median-income"
+    },
+    "selectionMethods": {
+      "first_come_first_served": "First come first serve",
+      "waitlist": "Waitlist",
+      "lottery": "Lottery"
+    },
+    "expires": "Listing expires:",
+    "expired": "Listing expired:",
     "loading": "Loading your listings…",
-    "empty": "You haven't created any listings yet.",
+    "empty": "No properties listed.",
     "error": "We couldn't load your listings. Please try again later.",
     "status": {
-      "draft": "Unpublished draft",
-      "published": "Published"
+      "draft": "Not active",
+      "published": "Active"
     },
     "missing": "Add {fields} to publish.",
     "fields": {
       "rent": "rent",
       "bedrooms": "bedrooms",
-      "bathrooms": "bathrooms"
+      "bathrooms": "bathrooms",
+      "pricingType": "pricing type"
     },
     "edit": "Edit",
     "view": "View",
