@@ -24,8 +24,7 @@
     "page": "Page {{page}}"
   },
   "banner": {
-    "title": "Official Site of the State of New Jersey",
-    "cta": "Get updates"
+    "title": "Official Site of the State of New Jersey"
   },
   "header": {
     "appName": "NJ Housing Resource Center",
@@ -34,8 +33,13 @@
     "translationDisclaimer": "Translation disclaimer",
     "register": "Register",
     "signin": "Sign in",
-    "signinOrRegister": "Sign in or register",
-    "logout": "Log out"
+    "signinOrRegister": "Log in or create account",
+    "logout": "Log out",
+    "profileLogin": "ProfileNJ Login",
+    "myProfile": "My Profile",
+    "profileLoginHeading": "Log in to this service using ProfileNJ",
+    "profileLoginBody": "Log in to the NJ Housing Resource Center using your ProfileNJ account. New to ProfileNJ? Create an account to get started.",
+    "loggedInAs": "Logged in as"
   },
   "footer": {
     "returnToTop": "Return to top",
