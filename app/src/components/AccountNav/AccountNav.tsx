@@ -10,6 +10,7 @@ const AccountNav = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
+  const accountUrl = import.meta.env.VITE_PROFILENJ_ACCOUNT_URL;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -79,6 +80,11 @@ const AccountNav = () => {
               <p>{session.email}</p>
             </div>
             <div className="account-nav__section">
+              <a className="usa-link" href={accountUrl}>
+                {content.header.updateInformation}
+              </a>
+            </div>
+            <div className="account-nav__section">
               <a className="usa-link" href={authUrl("/auth/logout")}>
                 {content.header.logout}
               </a>
@@ -91,9 +97,17 @@ const AccountNav = () => {
             </div>
             <div className="account-nav__section">
               <p className="margin-bottom-2">{content.header.profileLoginBody}</p>
-              <a className="usa-button" href={authUrl("/auth/login")}>
-                {content.header.signinOrRegister}
-              </a>
+              <div className="display-flex flex-align-center">
+                <a className="usa-button" href={authUrl("/auth/login")}>
+                  {content.header.signin}
+                </a>
+                <a
+                  className="usa-link margin-left-2"
+                  href={authUrl("/auth/login?screen_hint=signup")}
+                >
+                  {content.header.register}
+                </a>
+              </div>
             </div>
           </>
         )}

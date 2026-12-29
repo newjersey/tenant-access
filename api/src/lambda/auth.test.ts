@@ -144,6 +144,24 @@ describe("auth handlers", () => {
     ]);
   });
 
+  it("asks ProfileNJ for its create-account form on sign up", async () => {
+    await auth.login(makeEvent(undefined, { screen_hint: "signup" }));
+
+    expect(oidc.buildAuthorizationUrl).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ screen_hint: "signup" }),
+    );
+  });
+
+  it("passes no other screen_hint through to ProfileNJ", async () => {
+    await auth.login(makeEvent(undefined, { screen_hint: "login" }));
+
+    expect(oidc.buildAuthorizationUrl).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.not.objectContaining({ screen_hint: expect.anything() }),
+    );
+  });
+
   it("discovers the IdP once across requests, and verifies ID token signatures", async () => {
     await auth.login();
     await auth.login();

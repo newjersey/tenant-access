@@ -14,6 +14,7 @@ const signedIn = () =>
 describe("AccountNav", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   it("opens a profile menu with the email and a logout link when signed in", async () => {
@@ -34,15 +35,32 @@ describe("AccountNav", () => {
     );
   });
 
-  it("opens a login menu with one login link when signed out", async () => {
+  it("links to ProfileNJ's account page", async () => {
+    vi.stubEnv("VITE_PROFILENJ_ACCOUNT_URL", "https://profile.test/account/information");
+    signedIn();
+    render(<AccountNav />);
+
+    await userEvent.click(await screen.findByRole("button", { name: content.header.myProfile }));
+
+    expect(screen.getByRole("link", { name: content.header.updateInformation })).toHaveAttribute(
+      "href",
+      "https://profile.test/account/information",
+    );
+  });
+
+  it("opens a login menu with separate log in and create account links when signed out", async () => {
     mockSession({ ok: true, json: async () => ({ signedIn: false }) });
     render(<AccountNav />);
 
     await userEvent.click(await screen.findByRole("button", { name: content.header.profileLogin }));
 
-    expect(screen.getByRole("link", { name: content.header.signinOrRegister })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: content.header.signin })).toHaveAttribute(
       "href",
       "/auth/login",
+    );
+    expect(screen.getByRole("link", { name: content.header.register })).toHaveAttribute(
+      "href",
+      "/auth/login?screen_hint=signup",
     );
   });
 

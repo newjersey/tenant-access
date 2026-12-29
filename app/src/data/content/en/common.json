@@ -31,15 +31,15 @@
     "menuText": "Menu",
     "pilot": "This website is the pilot version of the NJ Housing Resource Center.",
     "translationDisclaimer": "Translation disclaimer",
-    "register": "Register",
-    "signin": "Sign in",
-    "signinOrRegister": "Log in or create account",
+    "register": "Create account",
+    "signin": "Log in",
     "logout": "Log out",
     "profileLogin": "ProfileNJ Login",
     "myProfile": "My Profile",
     "profileLoginHeading": "Log in to this service using ProfileNJ",
     "profileLoginBody": "Log in to the NJ Housing Resource Center using your ProfileNJ account. New to ProfileNJ? Create an account to get started.",
-    "loggedInAs": "Logged in as"
+    "loggedInAs": "Logged in as",
+    "updateInformation": "Update your information"
   },
   "footer": {
     "returnToTop": "Return to top",
