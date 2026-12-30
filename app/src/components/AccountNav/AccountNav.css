@@ -87,6 +87,7 @@
 .nj-banner__header .account-nav__panel .usa-link {
   color: #005ea2;
   text-decoration: underline;
+  font-weight: 700;
 }
 
 .nj-banner__header .account-nav__panel .usa-button {
