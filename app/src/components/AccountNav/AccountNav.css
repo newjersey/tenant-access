@@ -83,7 +83,6 @@
   font-size: 0.88rem;
 }
 
-/* The banner whitens and un-underlines every link inside it */
 .nj-banner__header .account-nav__panel .usa-link {
   color: #005ea2;
   text-decoration: underline;
