@@ -19,21 +19,16 @@ const Banner = () => {
               />
             </div>
             <div className="grid-col-fill">
-              <a
-                className="display-none desktop:display-inline"
-                href="https://nj.gov"
-                rel="noopener"
-              >
-                {content.banner.title}
-              </a>
-            </div>
-            <ul className="grid-col-auto display-none desktop:display-flex flex-align-center">
-              <li>
+              <span className="display-none desktop:display-inline">
+                <a href="https://nj.gov" rel="noopener">
+                  {content.banner.title}
+                </a>
+                <span className="margin-x-1" aria-hidden="true">|</span>
                 <a href={content.governorAboutUrl} rel="noopener">
                   {content.governor} • {content.ltGovernor}
                 </a>
-              </li>
-            </ul>
+              </span>
+            </div>
             {showAccount && <AccountNav />}
           </div>
         </div>
