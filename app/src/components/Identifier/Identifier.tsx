@@ -71,6 +71,14 @@ const Identifier = () => {
             </li>
             <li className="usa-identifier__required-links-item">
               <a
+                href={content.identifier.updatesUrl}
+                className="usa-identifier__required-link usa-link"
+              >
+                {content.identifier.updates}
+              </a>
+            </li>
+            <li className="usa-identifier__required-links-item">
+              <a
                 href={content.identifier.contactUrl}
                 className="usa-identifier__required-link usa-link"
               >
