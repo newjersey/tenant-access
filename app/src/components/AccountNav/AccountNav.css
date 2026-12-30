@@ -20,7 +20,6 @@
   background-color: #2d2e30;
 }
 
-/* Outranks the global blue button:focus ring, which vanishes on the dark bar */
 .nj-banner .account-nav__toggle:focus {
   outline: 0.25rem solid #fff;
   outline-offset: 0;
