@@ -13,6 +13,9 @@ export const headerValue = (event: APIGatewayProxyEvent, name: string): string |
   return key ? (headers[key] ?? undefined) : undefined;
 };
 
+export const corsHeaders = (origin: string | undefined): Record<string, string> =>
+  origin && ALLOWED_ORIGINS.includes(origin) ? { "Access-Control-Allow-Origin": origin } : {};
+
 export const respond = (
   statusCode: number,
   body: unknown,
@@ -23,9 +26,28 @@ export const respond = (
     "Content-Type": "application/json",
     "Cache-Control": statusCode === 200 ? `public, max-age=${CACHE_SECONDS}` : "no-store",
     Vary: "Origin",
-    ...(origin && ALLOWED_ORIGINS.includes(origin)
-      ? { "Access-Control-Allow-Origin": origin }
-      : {}),
+    ...corsHeaders(origin),
   },
   body: JSON.stringify(body),
 });
+
+export const respondWithCredentials = (
+  statusCode: number,
+  body: unknown,
+  origin: string | undefined,
+): APIGatewayProxyResult => {
+  const cors = corsHeaders(origin);
+  return {
+    statusCode,
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      Vary: "Origin",
+      ...cors,
+      ...(cors["Access-Control-Allow-Origin"]
+        ? { "Access-Control-Allow-Credentials": "true" }
+        : {}),
+    },
+    body: JSON.stringify(body),
+  };
+};

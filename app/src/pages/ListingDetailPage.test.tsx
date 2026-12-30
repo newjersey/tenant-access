@@ -59,6 +59,19 @@ describe("ListingDetailPage", () => {
     expect(screen.getByText("Waiting List")).toBeInTheDocument();
   });
 
+  it("lets applicants page through every photo the listing has", async () => {
+    getListingMock.mockResolvedValue({
+      ...fullListing,
+      photoKeys: ["photos/7/a.jpg", "photos/7/b.jpg"],
+    });
+    renderAt(["/listings/7"]);
+
+    const photos = await screen.findByRole("region", { name: content.photos_label });
+    expect(within(photos).getByText("Photo 1 of 2")).toBeInTheDocument();
+    await userEvent.click(within(photos).getByRole("button", { name: content.next_photo }));
+    expect(within(photos).getByText("Photo 2 of 2")).toBeInTheDocument();
+  });
+
   it("groups the details into the design's sections", async () => {
     renderAt(["/listings/7"]);
 
@@ -71,6 +84,7 @@ describe("ListingDetailPage", () => {
       content.additional_details,
       content.contact_property,
       content.location,
+      content.report_prompt_heading,
     ]);
     expect(screen.getByText("$35")).toBeInTheDocument();
     expect(screen.getByText("Per Adult")).toBeInTheDocument();
@@ -113,6 +127,14 @@ describe("ListingDetailPage", () => {
       "href",
       "https://www.myhousingsearch.com/listing/1",
     );
+  });
+
+  it("has no original-listing link for a listing created on this platform", async () => {
+    getListingMock.mockResolvedValue(makeListing({ fullListingUrl: null }));
+    renderAt(["/listings/7"]);
+
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("link", { name: content.original_listing })).not.toBeInTheDocument();
   });
 
   it("leaves out sections there's no data for", async () => {

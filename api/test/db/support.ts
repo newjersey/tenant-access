@@ -6,7 +6,7 @@ export const TEST_DB = {
   port: 55432,
   database: "tenantaccess",
   user: "tenantadmin",
-  password: "localtestonly",
+  password: "localdb",
 };
 
 export const TEST_DB_ENV = {

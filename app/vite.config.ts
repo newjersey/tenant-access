@@ -6,6 +6,10 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react()],
+  server: {
+    // Run `npm run dev:api` alongside `npm run dev:local` to sign in and manage listings locally
+    proxy: { "/auth": "http://localhost:3001", "/manager": "http://localhost:3001" },
+  },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),

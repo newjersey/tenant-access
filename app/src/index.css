@@ -17,11 +17,6 @@ summary {
   top: -1px;
 }
 
-.button-tag:hover .usa-icon,
-.button-tag:active .usa-icon {
-  color: #ffffff;
-}
-
 .color-info-lighter {
   background-color: #f7f9fa;
 }
@@ -51,7 +46,7 @@ summary {
   position: absolute;
 }
 
-.listing-card .usa-card__container:hover {
+.listing-card:has(.listing-card__link) .usa-card__container:hover {
   border-color: #71767a;
 }
 
@@ -287,6 +282,11 @@ summary {
   flex-shrink: 0;
 }
 
+.button-tag:hover .usa-icon,
+.button-tag:active .usa-icon {
+  color: #ffffff;
+}
+
 .listing-detail__photo {
   border-radius: 0.5rem;
   display: block;
@@ -297,6 +297,36 @@ summary {
   aspect-ratio: 16 / 9;
   background-color: #edeff0;
   width: 100%;
+}
+
+.listing-detail__carousel-frame {
+  aspect-ratio: 4 / 3;
+  background-color: #edeff0;
+  border-radius: 0.5rem;
+  max-height: 28rem;
+  overflow: hidden;
+}
+
+.listing-detail__carousel-frame img {
+  display: block;
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
+}
+
+.listing-detail__carousel-controls {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  margin-top: 0.5rem;
+}
+
+.listing-detail__carousel-controls .usa-button {
+  margin-right: 0;
+  margin-top: 0;
+  padding: 0.5rem;
+  width: auto;
 }
 
 .listing-detail__facts dt {
@@ -312,4 +342,29 @@ summary {
   border-radius: 0.5rem;
   margin-bottom: 1rem;
   padding: 1.5rem;
+}
+
+.report-listing {
+  border-top: 1px solid #dfe1e2;
+  margin-top: 2.5rem;
+  padding-top: 2rem;
+}
+
+.usa-button--outline.report-listing__open {
+  box-shadow: inset 0 0 0 2px #d54309;
+  color: #d54309;
+}
+
+.usa-button--outline.report-listing__open:hover,
+.usa-button--outline.report-listing__open:active {
+  box-shadow: inset 0 0 0 2px #b50909;
+  color: #b50909;
+}
+
+.report-listing__modal .usa-modal__heading {
+  font-size: 1.13rem;
+}
+
+.report-listing__modal .usa-textarea {
+  height: 6rem;
 }

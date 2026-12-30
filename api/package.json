@@ -9,6 +9,10 @@
     "test:coverage": "vitest --coverage",
     "test:coverage:ci": "vitest --coverage --run",
     "typecheck": "tsc -b",
+    "dev:api": "tsx --env-file=.env.dev --env-file=.env.localdb scripts/dev-server.ts",
+    "dev:db:reset": "docker compose --profile dev up -d --wait postgres-dev && tsx --env-file=.env.localdb scripts/reset-dev-db.ts",
+    "dev:db:down": "docker compose --profile dev down postgres-dev",
+    "dev:photos:process": "bash scripts/process-dev-photos.sh",
     "cdk": "cdk",
     "cdk:synth": "cdk synth",
     "deploy:dev": "bash scripts/deploy.sh dev",
@@ -22,10 +26,14 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1195.0",
     "@aws-sdk/client-secrets-manager": "^3.1197.0",
+    "@aws-sdk/client-lambda": "^3.1181.0",
+    "@aws-sdk/client-sns": "^3.1195.0",
     "@aws-sdk/client-sqs": "^3.1193.0",
     "@aws-sdk/lib-storage": "^3.1195.0",
     "cheerio": "^1.2.0",
-    "pg": "^8.23.0"
+    "openid-client": "^6.9.0",
+    "pg": "^8.23.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.145",

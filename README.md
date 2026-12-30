@@ -7,14 +7,15 @@ A affordable housing application for the New Jersey Housing and Mortgage Finance
 1. [Architecture](#architecture)
 2. [Installation](#installation)
 3. [Infrastructure](#infrastructure)
-4. [Database Migrations](#database-migrations)
-5. [Usage](#usage)
-6. [Testing](#testing)
-7. [Code Quality](#code-quality)
-8. [Monitoring](#monitoring)
-9. [Analytics and Feedback](#analytics-and-feedback)
-10. [License](#license)
-11. [Disclaimer](#disclaimer)
+4. [ProfileNJ Integration](#profilenj-integration)
+5. [Database Migrations](#database-migrations)
+6. [Usage](#usage)
+7. [Testing](#testing)
+8. [Code Quality](#code-quality)
+9. [Monitoring](#monitoring)
+10. [Analytics and Feedback](#analytics-and-feedback)
+11. [License](#license)
+12. [Disclaimer](#disclaimer)
 
 ## Architecture
 
@@ -90,11 +91,11 @@ npm install --save-dev <package> --workspace=app
 
 Commit the updated `app/package.json` and the root `package-lock.json` together in the same change. CI runs `npm ci`, which installs strictly from the committed lockfile and fails if it is out of sync with `package.json`.
 
-### Test DB Setup
+### Local DB Setup
 
-To run backend tests that depend on a Postgres DB, we need containerization [as described in the Engineering Wiki](https://newjersey.github.io/innovation-engineering/tech-recommendations/infrastructure/#containerization). GitHub Actions on ubuntu will run the equivalent with a pre-installed docker so you can skip this if you want to just rely on GitHub Actions.
+To run a DB locally for dev or tests, we need containerization [as described in the Engineering Wiki](https://newjersey.github.io/innovation-engineering/tech-recommendations/infrastructure/#containerization). GitHub Actions on ubuntu will run the equivalent with a pre-installed docker so you can skip this if you want to just rely on GitHub Actions.
 
-If you want to also be able to run the db tests locally:
+If you want to also be able to run the db locally:
 
 ```
 brew install colima docker docker-compose
@@ -107,6 +108,9 @@ colima start --vm-type=vz --vz-rosetta --mount-type=virtiofs
 
 # optional: this makes colima run in background, even persisting across reboots
 brew services start colima
+
+# if you ever need to reset the db because of a migration:
+npm run dev:db:reset
 ```
 
 If any new file imports a DB connection, it will be automatically added to the DB tests for coverage purposes. If you definitely don't need DB tests for this file, you can add it to `EXEMPT` in `vitest.db.config.ts`.
@@ -181,14 +185,32 @@ flowchart TD
   B@{ shape: trapezoid, label: "API Gateway"}
   C@{ shape: rounded, label: "Search Lambda"}
   D@{ shape: cyl, label: "ListingsDatabase RDS Postgres" }
-  E@{ shape: rounded, label: "Photos Lambda"}
   F@{ shape: lin-cyl, label: "ListingImagesBucket" }
+  G@{ shape: rounded, label: "Auth Lambda" }
+  H@{ shape: hexagon, label: "ProfileNJ" }
+  I@{ shape: rounded, label: "Manager Listings Lambda" }
+  J@{ shape: rounded, label: "Manager Listing Photos Lambda" }
+  K@{ shape: rounded, label: "Session Lambda" }
+  L@{ shape: hexagon, label: "GuardDuty" }
+  M@{ shape: rounded, label: "Process Listing Photo Lambda" }
 
   A --> B
   B --> |within rate limit| C
   C --> |queries| D
-  B --> |within rate limit| E
-  E --> |queries| F
+  B --> |serves photos from| F
+  B --> |within rate limit| G
+  G --> |interacts with| H
+  G --> |interacts with| K
+  K --> |interacts with| D
+  B --> |within rate limit| I
+  I --> |interacts with| D
+  B --> |within rate limit| J
+  J --> |interacts with| D
+  J --> |uploads to quarantine/, deletes from photos/| F
+  F --> |scans quarantine/| L
+  L --> |scan results, via EventBridge| M
+  M --> |promotes quarantine/ to photos/| F
+  M --> |appends photo keys| D
 ```
 
 ### Endpoints
@@ -200,14 +222,107 @@ Returns JSON of max-20 listings, plus the total count (max 1001) of listings tha
 
 Increment `page` to get later pages of results. Any number above 50 reverts to 50.
 
-Change `location` (ONLY searches by city name right now), or make it blank to return all locationss
+Change `location` (ONLY searches by city name right now), or make it blank to return all locations
 </details>
 
 <details>
-<summary><code>/photos/{listing_uid}/{image_id}.jpg</code></summary>
+<summary><code>/photos/{listing_uid}/{image_id}.{jpg|png|webp}</code></summary>
 
 Returns image from S3 bucket
 </details>
+
+<details>
+<summary><code>/auth/*</code></summary>
+
+All the following endpoints are handled by the Auth Lambda.
+
+* `/auth/login`: Forwards user to ProfileNJ to Register or Login. See [below](#login) for underlying flow.
+
+* `/auth/callback`: Forwarded here from ProfileNJ on successful login. See [below](#login) for underlying flow.
+
+* `/auth/logout`: Forwards user to ProfileNJ to Logout. See [below](#logout) for underlying flow.
+
+* `/auth/session`: Returns whether signed in, and any other data from cookie. See [below](#session) for underlying flow.
+</details>
+
+<details>
+<summary><code>/manager/listings</code></summary>
+
+GET:
+If the `session` Cookie contains a valid token, this returns a JSON of listings owned by the signed-in user.
+
+POST:
+If the `session` Cookie contains a valid token, this creates a new listing associated with the signed-in user.
+</details>
+
+<details>
+<summary><code>/manager/listings/:uid</code></summary>
+
+If the `session` Cookie contains a valid token for the owner of the given `uid`...
+
+GET:
+Returns the listing. (Otherwise returns 404, same as if the `uid` was not valid at all).
+
+PUT:
+Updates the listing.
+
+PATCH:
+Updates the listing.
+
+DELETE:
+Deletes the listing.
+</details>
+
+<details>
+<summary><code>/manager/listings/{uid}/photos</code></summary>
+
+If the `session` Cookie contains a valid token for the owner of the given `uid`...
+
+POST:
+Uploads a photo to that listing. Must be a JPEG, PNG, or WebP under 20MB (resized in browser to under 4MB). The listing can have at most 20 photos.
+
+Returns 202 with the `pendingKey` the photo will have once it's been processed. See [Photo Uploads](#photo-uploads).
+
+</details>
+
+<details>
+<summary><code>/manager/listings/{uid}/photos/{file}</code></summary>
+
+If the `session` Cookie contains a valid token for the owner of the given `uid`...
+
+DELETE:
+Removes the photoKey from the listing, then removes the image file from S3.
+
+</details>
+
+### Photo Uploads
+
+Uploads land in a `quarantine/` prefix that nothing serves. GuardDuty scans each one, and only clean ones are re-encoded as .webp into `photos/` and added to the listing.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as React App<br/>(browser)
+    participant PL as Manager Listing Photos Lambda<br/>api.../manager/listings/{uid}/photos
+    participant Q as ListingImagesBucket<br/>quarantine/
+    participant GD as GuardDuty
+    participant P as Process Listing Photo Lambda<br/>(in VPC)
+    participant Pub as ListingImagesBucket<br/>photos/
+    participant D as DB
+
+    Note over App: resize if over 4 MB
+    App->>PL: POST image
+    PL->>Q: upload image
+    PL-->>App: 202 pendingKey photos/{uid}/{uuid}.{ext}
+
+    Q->>GD: new objects get scanned
+    Note over GD: failures delete and alert
+    GD->>P: passes
+
+    Note over P: decodes and re-encodes with sharp
+    P->>Pub: promotes to public
+    P->>D: appends to listing in DB
+```
 
 ### Frontend Hosting
 
@@ -232,6 +347,128 @@ Each has one value for Production and a separate value for Development:
 
 * `VITE_API_BASE_URL`
 * `VITE_GA_MEASUREMENT_ID`
+* `VITE_AUTH_BASE_URL`
+
+## ProfileNJ integration
+
+Our dev and prod integrations both need to register with ProfileNJ, supplying host and callback info as well as the account scopes that we will ask the users to fill out. Upon login, our app gets a token with all the info, which we then copy over to our DB. ProfileNJ remains the source of truth for those items.
+
+### Keys and Secrets
+
+Set once per environment:
+
+* `OIDC_ISSUER` - issued by ProfileNJ when we register our dev/prod logins with them. set in the `.env` file when CDK deployed. Used by Auth Lambda to contact ProfileNJ.
+* `OIDC_CLIENT_ID` - issued by ProfileNJ when we register our dev/prod logins with them. set in the `.env` file when CDK deployed. Used by Auth Lambda to contact ProfileNJ.
+* `OIDC_REDIRECT_URI` - we give this to ProfileNJ when we first register the dev/prod login. Our Auth Lambda submits it again along with each request, and ProfileNJ checks against what we originally said.
+* `clientSecret` - Issued by ProfileNJ when we register our dev/prod logins with them. Stored manually in AWS Secrets Manager. Sent by Auth Lambda to ProfileNJ to verify request comes from us.
+
+Generated on each register/login request (`openid-client` helps check these):
+
+* PKCE (`code_verifier` and `code_challenge`) - Proof Key for Code Exchange. Proves to ProfileNJ that our identity doesn't change through the various steps. [OAuth docs](https://oauth.net/2/pkce/)
+* `state` - This is a simple plaintext value that comes back to us in the callback. "Is this the incoming login response I actually requested?" [Auth0 article](https://auth0.com/blog/demystifying-oauth-security-state-vs-nonce-vs-pkce/#The-State-Parameter--Preventing-OAuth-CSRF)
+* `nonce` - "number used once". Comes back from ProfileNJ and checked to match. "Is this ID token I just received actually for the login I just initiated?" [Auth0 article](https://auth0.com/blog/demystifying-oauth-security-state-vs-nonce-vs-pkce/#The-Nonce-Parameter--Preventing-ID-Token-Replay)
+
+### Session
+
+When ProfileNJ responds successfully, the Auth Lambda upserts the user's info in our db and creates a session in our DB. A random token is generated and given to the browser as a `session` cookie. It is set to `HttpOnly`, so JS code can't see it even though the user can. In order to check for its existence and get info, the frontend calls `auth/session` and the browser attaches the cookie.
+
+If the user is signed in:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as React App
+    participant B as Browser
+    participant G as Get Session Lambda<br/>api.../auth/session (in VPC)
+    participant D as DB
+
+    App->>B: fetch /auth/session
+    Note over B: attaches session cookie<br/>(page JS never sees it)
+    B->>G: GET /auth/session
+    G->>D: finds active session for cookie's token
+    D-->>G: property manager account info
+    G-->>B: 200 signedIn true, account info
+    B-->>App: signedIn true, account info
+    Note over App: uses account info
+```
+
+If the user is signed out:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as React App
+    participant B as Browser
+    participant A as Auth Lambda<br/>api.../auth/session
+
+    App->>B: fetch /auth/session
+    Note over B: attaches session cookie if it has one
+    B->>A: GET /auth/session
+    Note over A: no cookie, or no matching active session in DB
+    A-->>B: 200 signedIn false
+    B-->>App: signedIn false
+    Note over App: shows not signed in
+```
+
+### Login
+
+Whether signing in or registering a new account, the flow is the same.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant B as Browser
+    participant A as Auth Lambda<br/>api.../auth/*
+    participant P as ProfileNJ
+    participant S as Session Store Lambda
+    participant D as DB
+
+    User->>B: click "Sign in or register"
+    B->>A: GET /auth/login
+    A-->>B: 302 to ProfileNJ /authorize<br/>Cookie with code_challenge, state, nonce
+    B->>P: GET /authorize
+    Note over P: remembers code_challenge and nonce
+    P-->>User: login or register page
+    User->>P: email, password, MFA code
+    Note over P: creates account if needed, and signs in the account
+    P-->>B: 302 to api.../auth/callback with one-time code
+    B->>A: follows the redirect: GET /auth/callback with the one-time code
+    A->>P: forwards one-time code in POST /oauth/token
+    P-->>A: id_token with user account info
+    Note over A: checks id_token and metadata
+    A->>S: invoke start: resident_id, email, phone, expiry
+    Note over S: token = 32 random bytes
+    S->>D: upsert property_managers by resident_id<br/>insert SHA-256(token) into property_manager_sessions
+    S-->>A: token (the DB stores only its hash)
+    Note over A: ProfileNJ tokens discarded
+    A-->>B: 302 to /listing-management<br/>Set-Cookie session=token
+    B-->>User: /listing-management
+```
+
+### Logout
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant B as Browser
+    participant A as Auth Lambda<br/>api.../auth/*
+    participant P as ProfileNJ
+    participant S as Session Store Lambda
+    participant D as DB
+
+    User->>B: click "Log out"
+    B->>A: GET /auth/logout<br/>Cookie session=token
+    A->>S: invoke end: token
+    S->>D: delete the row for SHA-256(token)
+    A-->>B: 302 to ProfileNJ /oidc/logout
+    Note over B: deletes the session cookie
+    B->>P: GET /oidc/logout
+    Note over P: signs the browser out of ProfileNJ
+    P-->>B: 302 to post_logout_redirect_uri (app home page)
+    B-->>User: home page, signed out
+```
 
 ## Database Migrations
 
@@ -307,6 +544,34 @@ Preview the production build locally:
 npm run preview
 ```
 
+### Running Local API
+
+When testing something locally that requires the API, you need to start a second Terminal tab and run:
+
+```bash
+npm run dev:api
+```
+
+This creates a local Node server with a DB (need to run [these steps](#local-db-setup) first).
+
+You can also run `npm run dev:all` to combine the DB setup, reset, local API, and local frontend in one script.
+
+`npm run dev:photos:process` locally mocks the step of quarantined photo uploads being processed by GuardDuty and re-encoded as .webp.
+
+### Debug DB Queries
+
+Because the database is in a VPC, we can only run queries on it directly using a lambda within the VPC. The Debug Query Lambda exists for this purpose. It has no endpoint so you need to have AWS credentials and invoke it directly. It only accepts read-only SQL statements, and if the return is too large then it saves it to S3 and provides you with a link.
+
+Example:
+
+```
+aws lambda invoke \
+  --function-name TenantAccessStack-DebugQueryFunctionABCDE-12345 \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"sql":"select * from property_manager_sessions"}' \
+  out.json && jq -r .body out.json | jq .
+```
+
 ## Testing
 
 ### Run Tests
@@ -315,11 +580,11 @@ npm run preview
 # Run tests in watch mode
 npm test
 
-# Run tests with UI
-npm run test:ui
-
 # Run tests with coverage report
-npm run test:coverage
+npm run test:coverage:ci
+
+# Run db tests
+npm run test:db
 
 # run Playwright tests
 # first time requires installing chromium dependency

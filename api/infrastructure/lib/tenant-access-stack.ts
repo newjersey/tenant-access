@@ -3,6 +3,9 @@ import * as apigateway from "aws-cdk-lib/aws-apigateway";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
+import * as events from "aws-cdk-lib/aws-events";
+import * as eventTargets from "aws-cdk-lib/aws-events-targets";
+import * as guardduty from "aws-cdk-lib/aws-guardduty";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as destinations from "aws-cdk-lib/aws-lambda-destinations";
@@ -26,6 +29,8 @@ export interface TenantAccessStackProps extends cdk.StackProps {
   readonly apiDomain: { readonly name: string; readonly certificateArn: string };
   readonly amplifyAppId: string;
   readonly alertEmail: string;
+  readonly fraudReportEmails: string[];
+  readonly auth: { readonly issuer: string; readonly clientId: string; readonly appUrl: string };
 }
 
 export class TenantAccessStack extends cdk.Stack {
@@ -62,10 +67,16 @@ export class TenantAccessStack extends cdk.Stack {
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       enforceSSL: true,
+      eventBridgeEnabled: true,
       lifecycleRules: [
         {
           id: "abort-incomplete-uploads",
           abortIncompleteMultipartUploadAfter: cdk.Duration.days(1),
+        },
+        {
+          id: "expire-quarantine",
+          prefix: "quarantine/",
+          expiration: cdk.Duration.days(1),
         },
       ],
       removalPolicy: cdk.RemovalPolicy.RETAIN,
@@ -375,16 +386,16 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(updateGeocodesLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(updateGeocodesLambda);
 
-    const queryLambda = new NodejsFunction(this, "QueryListingsFunction", {
+    const debugQueryLambda = new NodejsFunction(this, "DebugQueryFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,
-      entry: "src/lambda/query-listings.ts",
+      entry: "src/lambda/debug-query.ts",
       handler: "handler",
       vpc,
       vpcSubnets: {
         subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
       },
       timeout: cdk.Duration.minutes(1),
-      memorySize: 256,
+      memorySize: 1024,
       environment: {
         DB_HOST: database.instanceEndpoint.hostname,
         DB_SECRET_ARN: dbCredentials.secretArn,
@@ -396,9 +407,9 @@ export class TenantAccessStack extends cdk.Stack {
       },
     });
 
-    dataBucket.grantPut(queryLambda, "query-results/*");
-    database.connections.allowFrom(queryLambda, ec2.Port.tcp(5432));
-    dbCredentials.grantRead(queryLambda);
+    dataBucket.grantPut(debugQueryLambda, "query-results/*");
+    database.connections.allowFrom(debugQueryLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(debugQueryLambda);
 
     const searchLambda = new NodejsFunction(this, "SearchListingsFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,
@@ -450,6 +461,209 @@ export class TenantAccessStack extends cdk.Stack {
     database.connections.allowFrom(getListingLambda, ec2.Port.tcp(5432));
     dbCredentials.grantRead(getListingLambda);
 
+    // Starts and ends sessions. No API route: only the auth Lambda invokes it.
+    const sessionStoreLambda = new NodejsFunction(this, "SessionStoreFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/session-store.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 512,
+      reservedConcurrentExecutions: 10,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager"],
+        externalModules: ["aws-sdk", "pg-native"],
+      },
+    });
+
+    database.connections.allowFrom(sessionStoreLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(sessionStoreLambda);
+
+    // Serves /auth/session
+    const getSessionLambda = new NodejsFunction(this, "GetSessionFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/get-session.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 512,
+      reservedConcurrentExecutions: 10,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+        ALLOWED_ORIGINS: props.allowedOrigins,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager"],
+        externalModules: ["aws-sdk", "pg-native"],
+      },
+    });
+
+    database.connections.allowFrom(getSessionLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(getSessionLambda);
+
+    // Serves /manager/listings (GET, POST) and /manager/listings/{uid} (GET, PUT, PATCH, DELETE)
+    const managerListingsLambda = new NodejsFunction(this, "ManagerListingsFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/manager-listings.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 512,
+      reservedConcurrentExecutions: 10,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+        ALLOWED_ORIGINS: props.allowedOrigins,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager"],
+        externalModules: ["aws-sdk", "pg-native"],
+      },
+    });
+
+    database.connections.allowFrom(managerListingsLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(managerListingsLambda);
+
+    // Serves POST /manager/listings/{uid}/photos and DELETE /manager/listings/{uid}/photos/{file}
+    const managerPhotosLambda = new NodejsFunction(this, "ManagerListingPhotosFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/manager-listing-photos.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(15),
+      memorySize: 1024,
+      reservedConcurrentExecutions: 5,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+        ALLOWED_ORIGINS: props.allowedOrigins,
+        IMAGES_BUCKET_NAME: imagesBucket.bucketName,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager", "@aws-sdk/client-s3"],
+        externalModules: ["aws-sdk", "pg-native"],
+      },
+    });
+
+    database.connections.allowFrom(managerPhotosLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(managerPhotosLambda);
+    imagesBucket.grantPut(managerPhotosLambda, "quarantine/*");
+    imagesBucket.grantDelete(managerPhotosLambda, "photos/*");
+    managerPhotosLambda.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:ListBucket"],
+        resources: [imagesBucket.bucketArn],
+        conditions: { StringLike: { "s3:prefix": "quarantine/*" } },
+      }),
+    );
+
+    const photoProcessorLambda = new NodejsFunction(this, "ProcessListingPhotoFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/process-listing-photo.ts",
+      handler: "handler",
+      vpc,
+      vpcSubnets: {
+        subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
+      },
+      timeout: cdk.Duration.seconds(60),
+      memorySize: 2048,
+      reservedConcurrentExecutions: 5,
+      environment: {
+        DB_HOST: database.instanceEndpoint.hostname,
+        DB_SECRET_ARN: dbCredentials.secretArn,
+        IMAGES_BUCKET_NAME: imagesBucket.bucketName,
+      },
+      bundling: {
+        nodeModules: ["pg", "@aws-sdk/client-secrets-manager", "@aws-sdk/client-s3", "sharp"],
+        externalModules: ["aws-sdk", "pg-native"],
+        environment: { npm_config_os: "linux", npm_config_cpu: "x64", npm_config_libc: "glibc" },
+      },
+    });
+
+    database.connections.allowFrom(photoProcessorLambda, ec2.Port.tcp(5432));
+    dbCredentials.grantRead(photoProcessorLambda);
+    imagesBucket.grantRead(photoProcessorLambda, "quarantine/*");
+    imagesBucket.grantDelete(photoProcessorLambda, "quarantine/*");
+    imagesBucket.grantPut(photoProcessorLambda, "photos/*");
+    imagesBucket.grantDelete(photoProcessorLambda, "photos/*");
+
+    // clientSecret comes from the ProfileNJ registration and is filled in by hand
+    const authSecret = new secretsmanager.Secret(this, "AuthSecret", {
+      description: "ProfileNJ OIDC client secret",
+      secretObjectValue: { clientSecret: cdk.SecretValue.unsafePlainText("") },
+    });
+
+    // Outside the VPC on purpose: it needs to reach ProfileNJ, the VPC has no NAT gateway,
+    // invokes the session store lambda for db access
+    const authLambda = new NodejsFunction(this, "AuthFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/auth.ts",
+      handler: "handler",
+      timeout: cdk.Duration.seconds(20),
+      memorySize: 512,
+      reservedConcurrentExecutions: 10,
+      environment: {
+        OIDC_ISSUER: props.auth.issuer,
+        OIDC_CLIENT_ID: props.auth.clientId,
+        OIDC_REDIRECT_URI: `https://${props.apiDomain.name}/auth/callback`,
+        APP_URL: props.auth.appUrl,
+        AUTH_SECRET_ARN: authSecret.secretArn,
+        SESSION_STORE_FUNCTION: sessionStoreLambda.functionName,
+      },
+      bundling: {
+        nodeModules: ["@aws-sdk/client-lambda", "@aws-sdk/client-secrets-manager"],
+        externalModules: ["aws-sdk"],
+      },
+    });
+
+    authSecret.grantRead(authLambda);
+    sessionStoreLambda.grantInvoke(authLambda);
+
+    // TODO: sns is only for fraud reports mvp - revisit with complete dashboard
+    const fraudReportsTopic = new sns.Topic(this, "FraudReportsTopic", {
+      displayName: "Tenant Access fraud reports",
+    });
+    for (const email of props.fraudReportEmails) {
+      fraudReportsTopic.addSubscription(new subscriptions.EmailSubscription(email));
+    }
+
+    const reportListingLambda = new NodejsFunction(this, "ReportListingFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: "src/lambda/report-listing.ts",
+      handler: "handler",
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 256,
+      reservedConcurrentExecutions: 2,
+      environment: {
+        REPORTS_TOPIC_ARN: fraudReportsTopic.topicArn,
+        APP_URL: props.auth.appUrl,
+        ALLOWED_ORIGINS: props.allowedOrigins,
+      },
+      bundling: {
+        nodeModules: ["@aws-sdk/client-sns"],
+        externalModules: ["aws-sdk"],
+      },
+    });
+
+    fraudReportsTopic.grantPublish(reportListingLambda);
+
     // Requests only arrive from OIT's load balancer
     const njHRCApi = new apigateway.RestApi(this, "NJHRCApi", {
       description: "Private API (listings search, listing photos, accounts, more)",
@@ -461,6 +675,9 @@ export class TenantAccessStack extends cdk.Stack {
       deployOptions: {
         throttlingRateLimit: 50,
         throttlingBurstLimit: 100,
+        methodOptions: {
+          "/listings/{uid}/reports/POST": { throttlingRateLimit: 1, throttlingBurstLimit: 5 },
+        },
       },
     });
 
@@ -514,9 +731,62 @@ export class TenantAccessStack extends cdk.Stack {
       .addResource("search")
       .addMethod("GET", new apigateway.LambdaIntegration(searchLambda));
 
-    listingsResource
-      .addResource("{uid}")
-      .addMethod("GET", new apigateway.LambdaIntegration(getListingLambda));
+    const listingResource = listingsResource.addResource("{uid}");
+    listingResource.addMethod("GET", new apigateway.LambdaIntegration(getListingLambda));
+
+    listingResource
+      .addResource("reports", {
+        defaultCorsPreflightOptions: {
+          allowOrigins: props.allowedOrigins.split(",").map((origin) => origin.trim()),
+          allowHeaders: ["Content-Type"],
+          allowMethods: ["POST"],
+        },
+      })
+      .addMethod("POST", new apigateway.LambdaIntegration(reportListingLambda));
+
+    // ProfileNJ sends the browser back to /auth/callback, registered as allowed_callback_urls
+    const authResource = njHRCApi.root.addResource("auth");
+    const authIntegration = new apigateway.LambdaIntegration(authLambda);
+    for (const route of ["login", "callback", "logout"]) {
+      authResource.addResource(route).addMethod("GET", authIntegration);
+    }
+    authResource
+      .addResource("session")
+      .addMethod("GET", new apigateway.LambdaIntegration(getSessionLambda));
+
+    const managerCors = {
+      allowOrigins: props.allowedOrigins.split(",").map((origin) => origin.trim()),
+      allowHeaders: ["Content-Type"],
+      allowCredentials: true,
+    };
+    const managerListingsResource = njHRCApi.root.addResource("manager").addResource("listings", {
+      defaultCorsPreflightOptions: { ...managerCors, allowMethods: ["GET", "POST"] },
+    });
+    const managerListingsIntegration = new apigateway.LambdaIntegration(managerListingsLambda);
+    managerListingsResource.addMethod("GET", managerListingsIntegration);
+    managerListingsResource.addMethod("POST", managerListingsIntegration);
+
+    const managerListingResource = managerListingsResource.addResource("{uid}", {
+      defaultCorsPreflightOptions: {
+        ...managerCors,
+        allowMethods: ["GET", "PUT", "PATCH", "DELETE"],
+      },
+    });
+    managerListingResource.addMethod("GET", managerListingsIntegration);
+    managerListingResource.addMethod("PUT", managerListingsIntegration);
+    managerListingResource.addMethod("PATCH", managerListingsIntegration);
+    managerListingResource.addMethod("DELETE", managerListingsIntegration);
+
+    const managerPhotosIntegration = new apigateway.LambdaIntegration(managerPhotosLambda);
+    const managerPhotosResource = managerListingResource.addResource("photos", {
+      defaultCorsPreflightOptions: { ...managerCors, allowMethods: ["POST"] },
+    });
+    managerPhotosResource.addMethod("POST", managerPhotosIntegration);
+    managerPhotosResource
+      .addResource("{file}", {
+        defaultCorsPreflightOptions: { ...managerCors, allowMethods: ["DELETE"] },
+      })
+      .addMethod("DELETE", managerPhotosIntegration);
 
     const photosRole = new iam.Role(this, "PhotosIntegrationRole", {
       assumedBy: new iam.ServicePrincipal("apigateway.amazonaws.com"),
@@ -543,6 +813,7 @@ export class TenantAccessStack extends cdk.Stack {
             responseParameters: {
               "method.response.header.Content-Type": "integration.response.header.Content-Type",
               "method.response.header.Cache-Control": "'public, max-age=86400'",
+              "method.response.header.X-Content-Type-Options": "'nosniff'",
             },
           },
           { statusCode: "404", selectionPattern: "4\\d{2}" },
@@ -566,6 +837,7 @@ export class TenantAccessStack extends cdk.Stack {
             responseParameters: {
               "method.response.header.Content-Type": true,
               "method.response.header.Cache-Control": true,
+              "method.response.header.X-Content-Type-Options": true,
             },
           },
           { statusCode: "404" },
@@ -579,29 +851,19 @@ export class TenantAccessStack extends cdk.Stack {
 
     alertsTopic.addSubscription(new subscriptions.EmailSubscription(props.alertEmail));
 
-    const searchErrorRate = new cloudwatch.MathExpression({
-      expression: "IF(requests >= 20, 100 * (clientErrors + serverErrors) / requests, 0)",
-      usingMetrics: {
-        requests: njHRCApi.metricCount({ statistic: "Sum" }),
-        clientErrors: njHRCApi.metricClientError({ statistic: "Sum" }),
-        serverErrors: njHRCApi.metricServerError({ statistic: "Sum" }),
-      },
-      period: cdk.Duration.minutes(5),
-      label: "4xx+5xx rate (quiet periods ignored)",
-    });
+    const apiServerErrorAlarm = njHRCApi
+      .metricServerError({ statistic: "Sum", period: cdk.Duration.minutes(5) })
+      .createAlarm(this, "ApiServerErrorAlarm", {
+        alarmName: "TenantAccess-Api-ServerErrors",
+        alarmDescription: "The private API returned a 5xx, so someone hit an error.",
+        threshold: 1,
+        evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
 
-    const searchErrorRateAlarm = new cloudwatch.Alarm(this, "SearchErrorRateAlarm", {
-      alarmName: "TenantAccess-SearchApi-ErrorRate",
-      alarmDescription: "4xx+5xx rate on the private search API stayed above 25% for a half hour.",
-      metric: searchErrorRate,
-      threshold: 25,
-      evaluationPeriods: 6, // 6 x 5min: a half hour of breach before notifying to avoid noise
-      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-    });
-
-    searchErrorRateAlarm.addAlarmAction(new cwActions.SnsAction(alertsTopic));
-    searchErrorRateAlarm.addOkAction(new cwActions.SnsAction(alertsTopic));
+    apiServerErrorAlarm.addAlarmAction(new cwActions.SnsAction(alertsTopic));
+    apiServerErrorAlarm.addOkAction(new cwActions.SnsAction(alertsTopic));
 
     const amplifyAppId = props.amplifyAppId;
     const amplifyMetric = (metricName: string) =>
@@ -646,9 +908,127 @@ export class TenantAccessStack extends cdk.Stack {
       updateLambda,
       geocodeListingLambda,
       updateGeocodesLambda,
+      photoProcessorLambda,
     ]) {
       fn.configureAsyncInvoke({ onFailure: alertsDestination });
     }
+
+    const managedScanRuleArn = this.formatArn({
+      service: "events",
+      resource: "rule",
+      resourceName: "DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*",
+    });
+
+    const validationObjectArn = imagesBucket.arnForObjects(
+      "malware-protection-resource-validation-object",
+    );
+    const malwareScanRole = new iam.Role(this, "MalwareProtectionRole", {
+      assumedBy: new iam.ServicePrincipal("malware-protection-plan.guardduty.amazonaws.com"),
+      description: "Lets GuardDuty scan and tag uploads in the images bucket's quarantine/",
+      inlinePolicies: {
+        MalwareProtection: new iam.PolicyDocument({
+          statements: [
+            new iam.PolicyStatement({
+              actions: [
+                "events:PutRule",
+                "events:DeleteRule",
+                "events:PutTargets",
+                "events:RemoveTargets",
+              ],
+              resources: [managedScanRuleArn],
+              conditions: {
+                StringLike: {
+                  "events:ManagedBy": "malware-protection-plan.guardduty.amazonaws.com",
+                },
+              },
+            }),
+            new iam.PolicyStatement({
+              actions: ["events:DescribeRule", "events:ListTargetsByRule"],
+              resources: [managedScanRuleArn],
+            }),
+            new iam.PolicyStatement({
+              actions: ["s3:PutBucketNotification", "s3:GetBucketNotification", "s3:ListBucket"],
+              resources: [imagesBucket.bucketArn],
+            }),
+            new iam.PolicyStatement({
+              actions: ["s3:PutObject"],
+              resources: [validationObjectArn],
+            }),
+            new iam.PolicyStatement({
+              actions: [
+                "s3:GetObject",
+                "s3:GetObjectVersion",
+                "s3:PutObjectTagging",
+                "s3:GetObjectTagging",
+                "s3:PutObjectVersionTagging",
+                "s3:GetObjectVersionTagging",
+              ],
+              resources: [imagesBucket.arnForObjects("quarantine/*"), validationObjectArn],
+            }),
+          ],
+        }),
+      },
+    });
+
+    const malwareProtection = new guardduty.CfnMalwareProtectionPlan(
+      this,
+      "QuarantineMalwareProtection",
+      {
+        role: malwareScanRole.roleArn,
+        protectedResource: {
+          s3Bucket: { bucketName: imagesBucket.bucketName, objectPrefixes: ["quarantine/"] },
+        },
+        actions: { tagging: { status: "ENABLED" } },
+      },
+    );
+
+    const scanResults = {
+      source: ["aws.guardduty"],
+      detailType: ["GuardDuty Malware Protection Object Scan Result"],
+    };
+
+    new events.Rule(this, "PublishScannedPhotosRule", {
+      description:
+        "Hands every quarantine scan result to the processor, which publishes or deletes",
+      eventPattern: {
+        ...scanResults,
+        detail: { s3ObjectDetails: { bucketName: [imagesBucket.bucketName] } },
+      },
+      targets: [new eventTargets.LambdaFunction(photoProcessorLambda)],
+    });
+
+    new events.Rule(this, "RejectedUploadAlertsRule", {
+      description: "Emails the alert address when a scan rejects an upload",
+      eventPattern: {
+        ...scanResults,
+        detail: {
+          s3ObjectDetails: { bucketName: [imagesBucket.bucketName] },
+          scanResultDetails: { scanResultStatus: events.Match.anythingBut("NO_THREATS_FOUND") },
+        },
+      },
+      targets: [
+        new eventTargets.SnsTopic(alertsTopic, {
+          message: events.RuleTargetInput.fromText(
+            `GuardDuty rejected listing photo upload ${events.EventField.fromPath(
+              "$.detail.s3ObjectDetails.objectKey",
+            )}: ${events.EventField.fromPath("$.detail.scanResultDetails.scanResultStatus")}`,
+          ),
+        }),
+      ],
+    });
+
+    new events.Rule(this, "MalwareProtectionStatusAlertsRule", {
+      description: "Emails the alert address when GuardDuty can't protect the images bucket",
+      eventPattern: {
+        source: ["aws.guardduty"],
+        detailType: [
+          ...events.Match.equalsIgnoreCase("GuardDuty Malware Protection Resource Status Warning"),
+          ...events.Match.equalsIgnoreCase("GuardDuty Malware Protection Resource Status Error"),
+        ],
+        resources: [malwareProtection.attrArn],
+      },
+      targets: [new eventTargets.SnsTopic(alertsTopic)],
+    });
 
     dataBucket.addEventNotification(
       s3.EventType.OBJECT_CREATED,
@@ -712,6 +1092,11 @@ export class TenantAccessStack extends cdk.Stack {
       description: "Database name",
     });
 
+    new cdk.CfnOutput(this, "AuthSecretArn", {
+      value: authSecret.secretArn,
+      description: "Set clientSecret here to the ProfileNJ client secret after the first deploy",
+    });
+
     new cdk.CfnOutput(this, "DatabaseSecretArn", {
       value: dbCredentials.secretArn,
       description: "ARN of secret containing database credentials",
@@ -727,9 +1112,9 @@ export class TenantAccessStack extends cdk.Stack {
       description: "Name of update-listings Lambda function",
     });
 
-    new cdk.CfnOutput(this, "QueryListingsLambdaName", {
-      value: queryLambda.functionName,
-      description: "Name of query-listings Lambda function",
+    new cdk.CfnOutput(this, "DebugQueryLambdaName", {
+      value: debugQueryLambda.functionName,
+      description: "Read-only SQL for debugging; invoke only",
     });
 
     new cdk.CfnOutput(this, "ScrapeListingsLambdaName", {

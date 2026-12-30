@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Listing } from "@/clients/listings";
 import Icon from "@/components/Icon/Icon";
@@ -6,7 +7,13 @@ import content from "@/data/content/en/search-results.json";
 import { formatAddress, formatRent, formatUnitSummary } from "@/utils/formatListing";
 import { listingImageUrl } from "@/utils/listingPhotos";
 
-function ListingCard({ listing }: { listing: Listing }) {
+interface ListingCardProps {
+  listing: Listing;
+  overlapWithLink?: boolean;
+  footer?: ReactNode;
+}
+
+function ListingCard({ listing, overlapWithLink = true, footer }: ListingCardProps) {
   const rent = formatRent(listing) ?? content.rent_unavailable;
   const unitSummary = formatUnitSummary(listing);
   const address = formatAddress(listing);
@@ -24,14 +31,19 @@ function ListingCard({ listing }: { listing: Listing }) {
         )
       }
       heading={
-        <Link
-          className="listing-card__link"
-          to={`/listings/${listing.uid}`}
-          aria-label={`${rent}, ${address}`}
-        >
-          {rent}
-        </Link>
+        overlapWithLink ? (
+          <Link
+            className="listing-card__link"
+            to={`/listings/${listing.uid}`}
+            aria-label={`${rent}, ${address}`}
+          >
+            {rent}
+          </Link>
+        ) : (
+          rent
+        )
       }
+      footer={footer}
     >
       {unitSummary && <p>{unitSummary}</p>}
       <p translate="no">{address}</p>

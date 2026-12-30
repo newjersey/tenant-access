@@ -53,6 +53,12 @@ const synth = () =>
         apiDomain: { name: "api.example.com", certificateArn: CERT_ARN },
         amplifyAppId: "d1234abcd5678",
         alertEmail: "alerts@example.com",
+        fraudReportEmails: ["staff1@example.com", "staff2@example.com"],
+        auth: {
+          issuer: "https://idp.example.com/",
+          clientId: "client-id",
+          appUrl: "https://app.example.com",
+        },
       },
     ),
   );
@@ -116,6 +122,35 @@ describe("TenantAccessStack", () => {
     template.hasResourceProperties("AWS::ApiGateway::BasePathMappingV2", {
       RestApiId: { Ref: Match.stringLikeRegexp("NJHRCApi") },
       Stage: { Ref: Match.stringLikeRegexp("NJHRCApiDeploymentStage") },
+    });
+  });
+
+  it("serves sign-in from a Lambda outside the VPC, with secrets kept out of its environment", () => {
+    const template = synth();
+
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      VpcConfig: Match.absent(),
+      Environment: {
+        Variables: Match.objectLike({
+          OIDC_ISSUER: "https://idp.example.com/",
+          OIDC_CLIENT_ID: "client-id",
+          OIDC_REDIRECT_URI: "https://api.example.com/auth/callback",
+          APP_URL: "https://app.example.com",
+          AUTH_SECRET_ARN: { Ref: Match.stringLikeRegexp("AuthSecret") },
+          SESSION_STORE_FUNCTION: { Ref: Match.stringLikeRegexp("SessionStoreFunction") },
+          OIDC_CLIENT_SECRET: Match.absent(),
+          SESSION_SECRET: Match.absent(),
+        }),
+      },
+    });
+
+    for (const route of ["login", "callback", "logout", "session"]) {
+      template.hasResourceProperties("AWS::ApiGateway::Resource", { PathPart: route });
+    }
+
+    template.hasResourceProperties("AWS::SecretsManager::Secret", {
+      SecretString: JSON.stringify({ clientSecret: "" }),
+      GenerateSecretString: Match.absent(),
     });
   });
 

@@ -185,4 +185,29 @@ describe("update-listings against a real database", () => {
     expect((await runUpdate(touched)).geocodeRequested).toBe(3);
     expect(requested.map((rows) => rows.map((row) => row.uid))).toEqual([[1000, 1001, 1002]]);
   });
+
+  it("leaves listings owned on this platform alone", async () => {
+    await runUpdate(FULL);
+    await db.query(
+      `INSERT INTO property_managers (resident_id, email, phone_number)
+        VALUES ('00000000-0000-4000-8000-000000000001', 'pat@example.com', '+16095550100')`,
+    );
+    await db.query(
+      `INSERT INTO listings (uid, owner_resident_id, name, address, city)
+        VALUES (100000000, '00000000-0000-4000-8000-000000000001', 'Mine', '1 Elm St', 'Newark')`,
+    );
+    sent.length = 0;
+    requested.length = 0;
+
+    // Even if the legacy site ever reused the uid, the scrape must not overwrite it
+    const result = await runUpdate([...FULL, makeListing(100000000, { name: "Theirs" })]);
+
+    expect(result).toMatchObject({ statusCode: 200, hidden: 0 });
+    const { rows } = await db.query(
+      "SELECT name, shown_to_public FROM listings WHERE uid = 100000000",
+    );
+    expect(rows).toEqual([{ name: "Mine", shown_to_public: true }]);
+    expect(sent).not.toContain(100000000);
+    expect(requested.flat().map((row) => row.uid)).toContain(100000000);
+  });
 });
