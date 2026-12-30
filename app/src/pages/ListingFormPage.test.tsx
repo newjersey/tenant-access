@@ -38,6 +38,10 @@ const SAVED_FIELDS = {
   bedrooms: SAVED.bedrooms,
   bathrooms: 1.5,
   description: null,
+  units: null,
+  squareFeet: null,
+  pricingType: null,
+  selectionMethod: null,
 };
 const OWNED = { ok: true, status: 200, json: async () => ({ listing: SAVED }) };
 
@@ -154,6 +158,10 @@ describe("ListingFormPage", () => {
           bedrooms: null,
           bathrooms: null,
           description: null,
+          units: null,
+          squareFeet: null,
+          pricingType: null,
+          selectionMethod: null,
         }),
       });
     });
