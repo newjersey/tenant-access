@@ -103,6 +103,8 @@ describe("AccountNav", () => {
 
   it("closes when focus moves out of the menu", async () => {
     signedIn();
+    vi.stubEnv("VITE_PROFILENJ_ACCOUNT_URL", "https://profile.test/account/information");
+
     render(
       <>
         <AccountNav />
@@ -112,6 +114,8 @@ describe("AccountNav", () => {
 
     const toggle = await screen.findByRole("button", { name: content.header.myProfile });
     await userEvent.click(toggle);
+    await userEvent.tab();
+    expect(screen.getByRole("link", { name: content.header.updateInformation })).toHaveFocus();
     await userEvent.tab();
     expect(screen.getByRole("link", { name: content.header.logout })).toHaveFocus();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
