@@ -1,7 +1,10 @@
-import Icon from "@/components/Icon/Icon";
+import AccountNav from "@/components/AccountNav/AccountNav";
 import content from "@/data/content/en/common.json";
+import useAudience from "@/hooks/useAudience";
 
 const Banner = () => {
+  const audience = useAudience();
+
   return (
     <section id="banner" className="nj-banner" aria-label="Official government website">
       <div className="nj-banner__header">
@@ -15,27 +18,19 @@ const Banner = () => {
               />
             </div>
             <div className="grid-col-fill">
-              <a href="https://nj.gov" rel="noopener">
-                {content.banner.title}
-              </a>
-            </div>
-            <ul className="grid-col-auto display-flex flex-align-center">
-              <li>
+              <span className="display-none desktop:display-inline">
+                <a href="https://nj.gov" rel="noopener">
+                  {content.banner.title}
+                </a>
+                <span className="margin-x-1" aria-hidden="true">
+                  |
+                </span>
                 <a href={content.governorAboutUrl} rel="noopener">
                   {content.governor} • {content.ltGovernor}
                 </a>
-              </li>
-              <li className="grid-col-auto">
-                <a
-                  className="display-flex flex-align-center"
-                  href="https://nj.gov/subscribe/"
-                  rel="noopener"
-                >
-                  <Icon icon="mail" size="3" class="nj-banner__mail-icon margin-right-05" />
-                  {content.banner.cta}
-                </a>
-              </li>
-            </ul>
+              </span>
+            </div>
+            {audience === "manager" && <AccountNav />}
           </div>
         </div>
       </div>

@@ -6,6 +6,7 @@ import "@/index.css";
 import App from "@/App.tsx";
 import ErrorFallback from "@/components/ErrorBoundary/ErrorFallback";
 import RouteErrorFallback from "@/components/ErrorBoundary/RouteErrorFallback";
+import { audienceHandle } from "@/hooks/useAudience";
 import HomePage from "@/pages/HomePage";
 import ListingDetailPage from "@/pages/ListingDetailPage";
 import ListingFormPage from "@/pages/ListingFormPage";
@@ -35,33 +36,43 @@ const router = createBrowserRouter([
     errorElement: <RouteErrorFallback />,
     children: [
       {
-        index: true,
-        element: <HomePage />,
+        handle: audienceHandle("applicant"),
+        children: [
+          {
+            index: true,
+            element: <HomePage />,
+          },
+          {
+            path: "search",
+            element: <SearchResultsPage />,
+          },
+          {
+            path: "listings/:uid",
+            element: <ListingDetailPage />,
+          },
+        ],
       },
       {
-        path: "search",
-        element: <SearchResultsPage />,
+        handle: audienceHandle("manager"),
+        children: [
+          {
+            path: "listing-management",
+            element: <ListingManagementPage />,
+          },
+          {
+            path: LISTING_DASHBOARD,
+            element: <ListingManagementDashboardPage />,
+          },
+          {
+            path: NEW_LISTING_PATH,
+            element: STEP_PAGES.address,
+          },
+          ...LISTING_STEPS.map((step) => ({
+            path: stepPath(":uid", step),
+            element: STEP_PAGES[step],
+          })),
+        ],
       },
-      {
-        path: "listings/:uid",
-        element: <ListingDetailPage />,
-      },
-      {
-        path: "listing-management",
-        element: <ListingManagementPage />,
-      },
-      {
-        path: LISTING_DASHBOARD,
-        element: <ListingManagementDashboardPage />,
-      },
-      {
-        path: NEW_LISTING_PATH,
-        element: STEP_PAGES.address,
-      },
-      ...LISTING_STEPS.map((step) => ({
-        path: stepPath(":uid", step),
-        element: STEP_PAGES[step],
-      })),
       {
         path: "*",
         element: <NotFoundPage />,

@@ -236,9 +236,9 @@ Returns image from S3 bucket
 
 All the following endpoints are handled by the Auth Lambda.
 
-* `/auth/login`: Forwards user to ProfileNJ to Register or Login. See [below](#login) for underlying flow.
+* `/auth/login`: Forwards user to ProfileNJ to Login, or Register with `?screen_hint=signup`. See [below](#login-or-create-account) for underlying flow.
 
-* `/auth/callback`: Forwarded here from ProfileNJ on successful login. See [below](#login) for underlying flow.
+* `/auth/callback`: Forwarded here from ProfileNJ on successful login. See [below](#login-or-create-account) for underlying flow.
 
 * `/auth/logout`: Forwards user to ProfileNJ to Logout. See [below](#logout) for underlying flow.
 
@@ -348,6 +348,7 @@ Each has one value for Production and a separate value for Development:
 * `VITE_API_BASE_URL`
 * `VITE_GA_MEASUREMENT_ID`
 * `VITE_AUTH_BASE_URL`
+* `VITE_PROFILENJ_ACCOUNT_URL`
 
 ## ProfileNJ integration
 
@@ -410,7 +411,7 @@ sequenceDiagram
     Note over App: shows not signed in
 ```
 
-### Login
+### Login or Create Account
 
 Whether signing in or registering a new account, the flow is the same.
 
@@ -424,7 +425,7 @@ sequenceDiagram
     participant S as Session Store Lambda
     participant D as DB
 
-    User->>B: click "Sign in or register"
+    User->>B: click "Log in" or "Create account"
     B->>A: GET /auth/login
     A-->>B: 302 to ProfileNJ /authorize<br/>Cookie with code_challenge, state, nonce
     B->>P: GET /authorize

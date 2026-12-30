@@ -115,6 +115,7 @@ const redirect = (location: string, cookies: string[]): APIGatewayProxyResult =>
 });
 
 export const login = async (event?: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
+  const query = event?.queryStringParameters;
   const oidc = await getConfig();
   const codeVerifier = client.randomPKCECodeVerifier();
   const state = client.randomState();
@@ -126,8 +127,9 @@ export const login = async (event?: APIGatewayProxyEvent): Promise<APIGatewayPro
     code_challenge_method: "S256",
     state,
     nonce,
+    ...(query?.screen_hint === "signup" && { screen_hint: "signup" }),
   });
-  const returnTo = safeReturnTo(event?.queryStringParameters?.returnTo);
+  const returnTo = safeReturnTo(query?.returnTo);
   // Persist these for verification in the callback
   return redirect(authorizationUrl.href, [
     cookie("code_verifier", codeVerifier, LOGIN_SECONDS),
