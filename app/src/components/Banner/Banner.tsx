@@ -23,7 +23,9 @@ const Banner = () => {
                 <a href="https://nj.gov" rel="noopener">
                   {content.banner.title}
                 </a>
-                <span className="margin-x-1" aria-hidden="true">|</span>
+                <span className="margin-x-1" aria-hidden="true">
+                  |
+                </span>
                 <a href={content.governorAboutUrl} rel="noopener">
                   {content.governor} • {content.ltGovernor}
                 </a>
