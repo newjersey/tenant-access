@@ -1,10 +1,9 @@
-import { useLocation } from "react-router-dom";
 import AccountNav from "@/components/AccountNav/AccountNav";
 import content from "@/data/content/en/common.json";
+import useAudience from "@/hooks/useAudience";
 
 const Banner = () => {
-  const { pathname } = useLocation();
-  const showAccount = pathname.startsWith("/listing-management");
+  const audience = useAudience();
 
   return (
     <section id="banner" className="nj-banner" aria-label="Official government website">
@@ -31,7 +30,7 @@ const Banner = () => {
                 </a>
               </span>
             </div>
-            {showAccount && <AccountNav />}
+            {audience === "manager" && <AccountNav />}
           </div>
         </div>
       </div>
